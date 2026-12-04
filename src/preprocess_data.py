@@ -1,43 +1,28 @@
-"""Extract reference phonemes and audit the existing project datasets.
-
-Run from the repository root:
-    python src/preprocess_data.py --validate-only
-    python src/preprocess_data.py --input INPUT_CSV --output OUTPUT_CSV
-
-Validation does not regenerate datasets. The audit includes preliminary feature
-files until they are replaced by split-aware feature engineering.
-"""
-
+"""Extract reference phonemes, validate transcription records and audit final datasets."""
 import argparse
+import json
+import os
 import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import GroupShuffleSplit
-
-
-# ========== SETTINGS ==========
+from collect_data import (DATASET_OPTIONS, DATASET_REPO, EXPECTED_CLIPS,
+                          RAW_COLUMNS, SEED, NORMALIZATION, inference_settings,
+                          error_details, metadata_path, sha256)
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = ROOT / "data" / "raw"
-PROCESSED_DIR = ROOT / "data" / "processed"
-FEATURES_DIR = ROOT / "data" / "features"
-RESULTS = ROOT / "results"
-OUTPUT = RESULTS / "data_audit.csv"
-
+RAW_DIR = ROOT / 'data/raw'
+PROCESSED_DIR = ROOT / 'data/processed'
+OUTPUT = ROOT / 'results/data_audit.csv'
 VOWELS = set("AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW".split())
 CONSONANTS = set("B CH D DH F G HH JH K L M N NG P R S SH T TH V W Y Z ZH".split())
-PHONEMES = VOWELS | CONSONANTS
-SCALARS = [
-    "num_words", "avg_word_length", "num_phonemes", "phonemes_per_word",
-    "num_syllables", "syllables_per_word", "vowel_ratio", "consonant_ratio",
-    "num_consonant_clusters", "clusters_per_word", "max_cluster_length",
-    "num_g2p_words",
-]
-
-VALID_PHONEMES = PHONEMES
+VALID_PHONEMES = VOWELS | CONSONANTS
+LEGACY_COLUMNS = RAW_COLUMNS[:11]
+ERROR_COLUMNS = ['substitutions', 'deletions', 'insertions']
+PHONE_COLUMNS = ['phonemes', 'word_phonemes', 'num_phonemes', 'g2p_words', 'unresolved_words']
 
 
 # ========== PHONEME EXTRACTION ==========
@@ -138,254 +123,303 @@ def print_summary(df):
     print("Unique words pronounced with G2P:", len(vocabulary))
 
 
+# ========== DATA VALIDATION ==========
+
+def read_csv(path):
+    return pd.read_csv(path, keep_default_na=False,
+                       dtype={'audio_id': str, 'speaker_id': str, 'chapter_id': str})
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_raw(df, require_breakdown=False, verify_transcripts=False):
+    """Validate all observations; never silently drop or cap WER."""
+    missing = set(LEGACY_COLUMNS) - set(df)
+    require(not missing, f'Missing raw columns: {sorted(missing)}')
+    require(not df.empty, 'Input dataset is empty.')
+    for col in ['audio_id', 'speaker_id', 'chapter_id', 'reference_text']:
+        require(not df[col].isna().any() and not df[col].astype(str).str.strip().eq('').any(),
+                f'Blank {col}.')
+    require(not df.audio_id.duplicated().any(), 'Duplicate audio IDs.')
+    require(not df.predicted_text.isna().any(), 'Missing prediction; empty strings are valid.')
+    wer = pd.to_numeric(df.wer, errors='coerce')
+    require(np.isfinite(wer).all() and wer.ge(0).all(), 'Invalid WER values.')
+    count_cols = ['reference_words', 'word_errors']
+    present = set(ERROR_COLUMNS) & set(df)
+    require(not present or present == set(ERROR_COLUMNS), 'Incomplete word-error breakdown.')
+    require(not require_breakdown or bool(present), 'Missing word-error breakdown.')
+    if present:
+        count_cols += ERROR_COLUMNS
+    counts = df[count_cols].apply(pd.to_numeric, errors='coerce')
+    require(np.isfinite(counts.to_numpy()).all() and counts.ge(0).all().all()
+            and counts.mod(1).eq(0).all().all() and counts.reference_words.gt(0).all(),
+            'Invalid word-error counts.')
+    require(np.isclose(wer, counts.word_errors / counts.reference_words, rtol=0, atol=1e-10).all(),
+            'WER does not match recorded word-error counts.')
+    if present:
+        require(counts[ERROR_COLUMNS].sum(axis=1).eq(counts.word_errors).all(),
+                'Word-error breakdown does not sum to word_errors.')
+        require((counts.substitutions + counts.deletions).le(counts.reference_words).all(),
+                'Substitutions plus deletions exceed reference length.')
+    for col in ['audio_seconds', 'processing_seconds']:
+        values = pd.to_numeric(df[col], errors='coerce')
+        require(np.isfinite(values).all() and (values.gt(0).all() if col == 'audio_seconds' else values.ge(0).all()),
+                f'Invalid {col}.')
+    confidence = df.avg_logprob.astype(str).str.strip()
+    require(np.isfinite(pd.to_numeric(confidence[confidence.ne('')], errors='coerce')).all(),
+            'Invalid avg_logprob.')
+    if verify_transcripts:
+        from whisper.normalizers import EnglishTextNormalizer
+        normalizer = EnglishTextNormalizer()
+        for row in df.itertuples(index=False):
+            actual = error_details(row.reference_text, row.predicted_text, normalizer)
+            require(all(np.isclose(float(getattr(row, c)), actual[c], rtol=0, atol=1e-10)
+                        for c in ['wer', *count_cols]), f'Transcript/count mismatch: {row.audio_id}')
+
+
+def verify_collection(path, df, preliminary=False, expected_dataset=None):
+    """Check raw provenance and completeness; legacy data require explicit opt-in."""
+    sidecar = metadata_path(path)
+    if not sidecar.is_file():
+        require(preliminary, f'Missing collection metadata: {sidecar}. Use --preliminary only for historical data.')
+        validate_raw(df)
+        return None
+    meta = json.loads(sidecar.read_text())
+    config = meta['config']
+    dataset = config['dataset']
+    require(dataset in DATASET_OPTIONS, 'Unknown dataset in collection metadata.')
+    config_name, split = DATASET_OPTIONS[dataset]
+    require(meta.get('complete') is True and config['schema_version'] == 2 and
+            config['dataset_repo'] == DATASET_REPO and config['model'] == 'base.en' and
+            config['dataset_config'] == config_name and config['split'] == split and
+            re.fullmatch(r'[0-9a-f]{40}', config['revision']) is not None,
+            'Invalid collection metadata.')
+    require(config.get('device') in ('cpu', 'cuda') and
+            config.get('inference') == inference_settings(config.get('device') == 'cuda') and
+            config.get('normalization') == NORMALIZATION and config.get('seed') == SEED and
+            bool(config.get('versions')) and bool(config.get('python')) and
+            re.fullmatch(r'[0-9a-f]{64}', config.get('collector_sha256', '')) is not None,
+            'Missing or inconsistent collection protocol.')
+    limit = config['limit']
+    expected = EXPECTED_CLIPS[dataset] if limit is None else limit
+    require(isinstance(expected, int) and 0 < expected <= EXPECTED_CLIPS[dataset] and
+            config['expected_clips'] == expected == meta['clips'] == len(df), 'Incomplete dataset or metadata count mismatch.')
+    require(meta['speakers'] == df.speaker_id.nunique() and meta['sha256'] == sha256(path),
+            'Collection metadata does not match raw CSV.')
+    if expected_dataset is not None:
+        require(dataset == expected_dataset, 'Dataset split differs from expected split.')
+    if not preliminary:
+        require(dataset in ('train-other-500', 'test-other') and limit is None,
+                'Only complete final splits are allowed; use --preliminary for smoke samples.')
+    validate_raw(df, require_breakdown=True, verify_transcripts=True)
+    return config
+
+
+def validate_phonemes(df):
+    """Match the downstream feature tokenizer and reject unusable pronunciations."""
+    require(set(PHONE_COLUMNS) <= set(df), 'Missing phoneme columns.')
+    for row in df[['audio_id', 'reference_text', *PHONE_COLUMNS]].itertuples(index=False):
+        words = WORD_PATTERN.findall(str(row.reference_text).lower())
+        groups = [group.split() for group in str(row.word_phonemes).split('|')]
+        phones = [phone for group in groups for phone in group]
+        fallback = Counter(w.strip().lower() for w in str(row.g2p_words).split(',') if w.strip())
+        valid = (bool(words) and len(words) == len(groups) and all(groups)
+                 and not str(row.unresolved_words).strip() and not (set(phones) - VALID_PHONEMES)
+                 and phones == str(row.phonemes).split() and len(phones) == row.num_phonemes
+                 and not (fallback - Counter(words)))
+        require(valid, f'Unresolved or inconsistent pronunciation: {row.audio_id}')
+
+
+def validate_separation(train, test):
+    require(not (set(train.audio_id) & set(test.audio_id)), 'Training/test audio ID overlap.')
+    require(not (set(train.speaker_id) & set(test.speaker_id)), 'Training/test speaker overlap.')
+
+
+def validate_alignment(raw, processed):
+    require(not processed.audio_id.duplicated().any() and
+            set(raw.audio_id) == set(processed.audio_id), 'Raw/processed audio IDs differ.')
+    require(set(raw.columns) <= set(processed), 'Raw metadata missing in processed dataset.')
+    a = raw.set_index('audio_id').sort_index()
+    b = processed.set_index('audio_id').loc[a.index]
+    for col in a:
+        if col in ['wer', 'avg_logprob', 'audio_seconds', 'processing_seconds',
+                   'reference_words', 'word_errors', *ERROR_COLUMNS]:
+            # Empty confidence is intentional, so compare numeric values with equal_nan.
+            equal = np.isclose(pd.to_numeric(a[col], errors='coerce'),
+                               pd.to_numeric(b[col], errors='coerce'), rtol=0, atol=1e-10, equal_nan=True)
+        else:
+            equal = a[col].eq(b[col])
+        require(bool(np.all(equal)), f'Raw/processed {col} mismatch.')
+
+
+def same_protocol(train_config, test_config):
+    # Dataset identity and row counts must differ; inference protocol must not.
+    keys = ['schema_version', 'dataset_repo', 'revision', 'model', 'device', 'inference',
+            'normalization', 'seed', 'python', 'versions', 'hardware', 'cuda', 'collector_sha256']
+    require(all(train_config[k] == test_config[k] for k in keys),
+            'Training and test collection protocols differ.')
+
+
+def validate_feature_artifacts(directory, train):
+    """Optional post-feature audit. Does not fit or load independent test features."""
+    folds = read_csv(directory / 'fold_assignments.csv')
+    require(set(['audio_id', 'speaker_id', 'fold']) <= set(folds), 'Missing fold columns.')
+    require(not folds.audio_id.duplicated().any() and set(folds.audio_id) == set(train.audio_id),
+            'Fold IDs do not cover training data exactly once.')
+    require(folds.set_index('audio_id').speaker_id.sort_index().equals(
+            train.set_index('audio_id').speaker_id.sort_index()), 'Fold speaker IDs differ.')
+    require(set(folds.fold) == set(range(5)) and folds.groupby('speaker_id').fold.nunique().max() == 1,
+            'Invalid five-fold speaker grouping.')
+    for fold in range(5):
+        # features.py writes these at root; experiments.py writes them under feature_states.
+        path = directory / f'fold_{fold}_state.json'
+        if not path.exists():
+            path = directory / 'feature_states' / path.name
+        state = json.loads(path.read_text())
+        require(state['fit_rows'] == int(folds.fold.ne(fold).sum()) and len(state['top_bigrams']) == 20,
+                f'Fold {fold} state has inconsistent training size or vocabulary.')
+    full_path = directory / 'full_train_state.json'
+    if not full_path.exists():
+        full_path = directory / 'final_train_state.json'
+    if full_path.exists():
+        state = json.loads(full_path.read_text())
+        require(state['fit_rows'] == len(train), 'Full-training state row count differs.')
+    groups_path = directory / 'feature_groups.json'
+    if groups_path.exists():
+        groups = json.loads(groups_path.read_text())
+        # features.py stores the full-training allowlist; experiments.py stores each fold.
+        configurations = [groups] if 'all' in groups else [groups[str(f)] for f in range(5)]
+        forbidden = set(RAW_COLUMNS) | set(PHONE_COLUMNS)
+        for group in configurations:
+            require(len(group['all']) == len(set(group['all'])) == 76 and
+                    not (set(group['all']) & (forbidden - {'num_phonemes'})),
+                    'Expected 76 distinct reference-only predictors.')
+    else:
+        raise ValueError('Missing feature_groups.json.')
+
+
 # ========== DATA AUDIT ==========
 
-def validate_data():
+def validate_data(preliminary=False, train_raw=None, train_processed=None,
+                  test_raw=None, test_processed=None, features_dir=None, report_path=OUTPUT):
     checks = []
 
-    # Save each check so the audit can be reproduced and referenced later.
     def record(name, status, details):
-        checks.append({"check": name, "status": status, "details": details})
-        print(f"{status:7} | {name}: {details}")
+        checks.append({'check': name, 'status': status, 'details': details})
+        print(f'{status:7} | {name}: {details}')
 
-    def check(name, condition, details):
-        record(name, "PASS" if condition else "FAIL", details)
-
-    def warn(name, count, details):
-        record(name, "WARNING" if count else "PASS", details)
-
-    def save():
-        RESULTS.mkdir(parents=True, exist_ok=True)
-        report = pd.DataFrame(checks)
-        report.to_csv(OUTPUT, index=False)
-        print("\nAudit summary:")
-        print(report["status"].value_counts().to_string())
-        print(f"\nReport saved to {OUTPUT}")
-        return int((report["status"] == "FAIL").any())
-
-    # Empty transcript/phoneme metadata strings are preserved intentionally.
-    paths = {
-        "raw": RAW_DIR / "train-other-500_base.en_results.csv",
-        "processed": PROCESSED_DIR / "train-other-500_base.en_processed.csv.gz",
-        "features": FEATURES_DIR / "train-other-500_base.en_features.csv.gz",
-        "dev": FEATURES_DIR / "dev-other_base.en_features.csv",
-        "dev_processed": PROCESSED_DIR / "dev-other_base.en_processed.csv",
-    }
-    required = {
-        "raw": {"audio_id", "speaker_id", "reference_text", "predicted_text",
-                "wer", "reference_words", "word_errors"},
-        "processed": {"audio_id", "speaker_id", "wer", "reference_text",
-                      "predicted_text", "phonemes", "word_phonemes",
-                      "num_phonemes", "g2p_words", "unresolved_words"},
-        "features": {"audio_id", "speaker_id", "wer", *SCALARS,
-                     *(f"ph_{p}" for p in PHONEMES)},
-        "dev": {"audio_id", "speaker_id", "wer"},
-        "dev_processed": {"audio_id", "speaker_id", "wer", "reference_text",
-                          "predicted_text", "phonemes", "word_phonemes",
-                          "num_phonemes", "g2p_words", "unresolved_words"},
-    }
     datasets = {}
-    print("DATA VALIDATION AUDIT\n")
-    for name, path in paths.items():
-        if not path.is_file():
-            record(f"{name} file", "FAIL", f"Missing {path}")
-            continue
+    configs = {}
+    pairs = [('train-other-500', train_raw, train_processed)]
+    if not preliminary or test_raw is not None or test_processed is not None:
+        pairs.append(('test-other', test_raw, test_processed))
+    else:
+        record('Independent test', 'INFO', 'Not audited in preliminary mode; required for final evaluation.')
+    for split, raw_path, processed_path in pairs:
+        raw_path = Path(raw_path or RAW_DIR / f'{split}_base.en_results.csv')
+        processed_path = Path(processed_path or PROCESSED_DIR / f'{split}_base.en_processed.csv.gz')
         try:
-            df = pd.read_csv(path, keep_default_na=False,
-                             dtype={"audio_id": str, "speaker_id": str})
-        except (OSError, ValueError) as exc:
-            record(f"{name} file", "FAIL", str(exc))
-            continue
-        missing = required[name] - set(df.columns)
-        check(f"{name} schema", not missing,
-              f"{len(df):,} rows, {len(df.columns)} columns; missing: {sorted(missing)}")
-        if missing:
-            continue
-        ids = df["audio_id"]
-        blank = int(ids.str.strip().eq("").sum() + df["speaker_id"].str.strip().eq("").sum())
-        duplicates = int(ids.duplicated().sum())
-        check(f"{name} IDs", blank == 0 and duplicates == 0 and len(df) > 0,
-              f"{blank} blank IDs, {duplicates} duplicate audio IDs, "
-              f"{df['speaker_id'].nunique():,} speakers")
-        if not blank and not duplicates and len(df):
-            datasets[name] = df
-
-    if len(datasets) != len(paths):
-        return save()
-
-    raw = datasets["raw"].set_index("audio_id")
-    processed = datasets["processed"].set_index("audio_id")
-    features = datasets["features"].set_index("audio_id")
-    dev = datasets["dev"]
-
-    # Align rows using audio IDs, not the original row order.
-    for name, df in [("processed", processed), ("features", features)]:
-        missing = len(raw.index.difference(df.index))
-        extra = len(df.index.difference(raw.index))
-        check(f"raw vs {name} IDs", missing == 0 and extra == 0,
-              f"{missing} missing, {extra} extra")
-        common = raw.index.intersection(df.index)
-        for column in ["speaker_id", "wer"]:
-            a, b = raw.loc[common, column], df.loc[common, column]
-            if column == "wer":
-                same = np.isclose(pd.to_numeric(a, errors="coerce"),
-                                  pd.to_numeric(b, errors="coerce"), rtol=0, atol=1e-10)
+            raw = read_csv(raw_path)
+            config = verify_collection(raw_path, raw, preliminary, split)
+            record(f'{split} raw validation', 'PASS', f'{len(raw):,} clips / {raw.speaker_id.nunique():,} speakers')
+            if config is None:
+                record(f'{split} provenance', 'WARNING', 'Historical raw file; no collection manifest or transcript-level recheck.')
+                if len(raw) != EXPECTED_CLIPS[split]:
+                    record(f'{split} completeness', 'WARNING', 'Preliminary subset; not a complete final split.')
             else:
-                same = a.eq(b)
-            mismatches = int((~same).sum())
-            check(f"raw vs {name} {column}", mismatches == 0, f"{mismatches} mismatches")
-        if name == "processed":
-            for column in ["reference_text", "predicted_text"]:
-                mismatches = int(raw.loc[common, column].ne(df.loc[common, column]).sum())
-                check(f"raw vs processed {column}", mismatches == 0, f"{mismatches} mismatches")
+                record(f'{split} provenance', 'PASS', 'Manifest, hash, row counts and transcript errors verified.')
+            if split == 'train-other-500':
+                record('Training WER above 100%', 'INFO', f'{int(pd.to_numeric(raw.wer).gt(1).sum())} valid clips retained.')
+            processed = read_csv(processed_path)
+            validate_raw(processed, require_breakdown=config is not None)
+            validate_alignment(raw, processed)
+            validate_phonemes(processed)
+            record(f'{split} processed validation', 'PASS', 'IDs, raw metadata, phonemes and word boundaries verified.')
+            datasets[split], configs[split] = processed, config
+        except (OSError, ValueError, KeyError, TypeError, ImportError) as exc:
+            record(f'{split} validation', 'FAIL', str(exc))
+    if len(datasets) == 2:
+        try:
+            validate_separation(datasets['train-other-500'], datasets['test-other'])
+            record('Independent speaker/audio separation', 'PASS', 'No overlap.')
+            if all(configs.values()):
+                same_protocol(configs['train-other-500'], configs['test-other'])
+                record('Shared collection protocol', 'PASS', 'Dataset revision, settings and environment agree.')
+            else:
+                record('Shared collection protocol', 'WARNING', 'Historical data cannot establish identical protocol.')
+        except (ValueError, KeyError) as exc:
+            record('Independent dataset validation', 'FAIL', str(exc))
+    if features_dir is not None:
+        try:
+            validate_feature_artifacts(Path(features_dir), datasets['train-other-500'])
+            record('Development feature artifacts', 'PASS', 'Five grouped folds, state sizes and 76-feature schema verified.')
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            record('Development feature artifacts', 'FAIL', str(exc))
+    else:
+        record('Development feature artifacts', 'INFO', 'Run features.py to verify fold-local fitting and feature matrices; no legacy feature files required.')
+    record('Evaluation protocol', 'INFO', 'Train-only learned transformations; test-other reserved for frozen evaluation. Audit checks integrity, not model performance.')
+    report_path = Path(report_path)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(checks).to_csv(report_path, index=False)
+    print(f'Audit saved to {report_path}')
+    return int(any(c['status'] == 'FAIL' for c in checks))
 
-    # Verify that the development feature table matches its processed source.
-    dev_source = datasets["dev_processed"].set_index("audio_id")
-    dev_features = dev.set_index("audio_id")
-    missing = len(dev_source.index.difference(dev_features.index))
-    extra = len(dev_features.index.difference(dev_source.index))
-    check("Dev processed vs features IDs", missing == 0 and extra == 0,
-          f"{missing} missing, {extra} extra")
-    common = dev_source.index.intersection(dev_features.index)
-    mismatches = int(dev_source.loc[common, "speaker_id"].ne(
-        dev_features.loc[common, "speaker_id"]).sum())
-    check("Dev processed vs features speaker_id", mismatches == 0,
-          f"{mismatches} mismatches")
-    same = np.isclose(pd.to_numeric(dev_source.loc[common, "wer"], errors="coerce"),
-                      pd.to_numeric(dev_features.loc[common, "wer"], errors="coerce"),
-                      rtol=0, atol=1e-10)
-    mismatches = int((~same).sum())
-    check("Dev processed vs features WER", mismatches == 0,
-          f"{mismatches} mismatches")
-
-    # WER can exceed 1 when the recognition system inserts extra words.
-    wer = pd.to_numeric(raw["wer"], errors="coerce")
-    check("WER validity", np.isfinite(wer).all() and wer.ge(0).all(),
-          f"{int((~np.isfinite(wer) | wer.lt(0)).sum())} invalid values")
-    words = pd.to_numeric(raw["reference_words"], errors="coerce")
-    errors = pd.to_numeric(raw["word_errors"], errors="coerce")
-    valid = (np.isfinite(words) & np.isfinite(errors) & words.gt(0) & errors.ge(0)
-             & words.mod(1).eq(0) & errors.mod(1).eq(0))
-    check("WER count validity", valid.all(), f"{int((~valid).sum())} invalid count rows")
-    mismatches = int((~np.isclose(wer[valid], errors[valid] / words[valid],
-                                  rtol=0, atol=1e-10)).sum())
-    check("WER count consistency", mismatches == 0, f"{mismatches} mismatches among valid counts")
-    record("WER distribution", "INFO", f"mean={wer.mean():.6f}; median={wer.median():.6f}; "
-           f"zero={wer.eq(0).sum():,}; p99={wer.quantile(.99):.6f}; max={wer.max():.6f}")
-    extreme = int(wer.gt(1).sum())
-    warn("WER above 100%", extreme, f"{extreme} clips; retained for later investigation")
-    empty_ref = int(raw["reference_text"].str.strip().eq("").sum())
-    check("Reference text", empty_ref == 0, f"{empty_ref} empty references")
-    record("Empty ASR predictions", "INFO", f"{raw['predicted_text'].str.strip().eq('').sum()} clips")
-
-    # Check the processed phonemes and pronunciation metadata.
-    phone_lists = processed["phonemes"].str.split()
-    phone_counts = phone_lists.str.len()
-    invalid = set(p for phones in phone_lists for p in phones) - PHONEMES
-    check("Phoneme vocabulary", not invalid, f"Unexpected symbols: {sorted(invalid)}")
-    check("Processed phoneme counts", phone_counts.eq(pd.to_numeric(processed['num_phonemes'], errors='coerce')).all(),
-          "Compare stored counts with actual phoneme sequences")
-    flat = processed["word_phonemes"].str.replace("|", " ", regex=False).str.split().str.join(" ")
-    mismatch = int(flat.ne(phone_lists.str.join(" ")).sum())
-    check("Phoneme word boundaries", mismatch == 0, f"{mismatch} inconsistent sequences")
-    unresolved = int(processed["unresolved_words"].str.strip().ne("").sum())
-    warn("Unresolved pronunciations", unresolved, f"{unresolved} clips")
-    record("G2P coverage", "INFO", f"{processed['g2p_words'].str.strip().ne('').sum():,} clips using G2P")
-
-    # Only the expected feature columns may enter the modeling dataset.
-    ph = [f"ph_{p}" for p in sorted(PHONEMES)]
-    bi = [c for c in features if c.startswith("bi_")]
-    unexpected = set(features.columns) - {"speaker_id", "wer", *SCALARS, *ph, *bi}
-    valid_bi = all(len(c.split("_")) == 3 and set(c.split("_")[1:]) <= PHONEMES for c in bi)
-    check("Feature schema", len(bi) == 20 and valid_bi and not unexpected,
-          f"{len(SCALARS)} scalar, {len(ph)} phoneme, {len(bi)} bigram features; unexpected: {sorted(unexpected)}")
-    x = features[SCALARS + ph + bi].apply(pd.to_numeric, errors="coerce")
-    invalid_values = int((~np.isfinite(x.to_numpy())).sum())
-    check("Numeric features", invalid_values == 0, f"{invalid_values} missing or nonfinite values")
-    check("Nonnegative features", x.ge(0).all().all(), f"{int(x.lt(0).sum().sum())} negative values")
-    ratios = ["vowel_ratio", "consonant_ratio", *ph, *bi]
-    check("Frequency ranges", x[ratios].ge(0).all().all() and x[ratios].le(1).all().all(), "Expected range: 0 to 1")
-    expected = x["num_phonemes"].gt(0).astype(int)
-    bad = int((~np.isclose(x[ph].sum(axis=1), expected, atol=1e-9)).sum())
-    check("Phoneme frequency sums", bad == 0, f"{bad} inconsistent rows")
-    bad = int((~np.isclose(x["vowel_ratio"] + x["consonant_ratio"], expected, atol=1e-9)).sum())
-    check("Vowel/consonant ratio sums", bad == 0, f"{bad} inconsistent rows")
-    check("Selected bigram frequency sums", x[bi].sum(axis=1).le(1 + 1e-9).all(),
-          "Selected bigrams must sum to at most 1")
-    common = processed.index.intersection(features.index)
-    bad = int((~np.isclose(x.loc[common, 'num_phonemes'], phone_counts.loc[common], atol=1e-9)).sum())
-    check("Feature phoneme counts", bad == 0, f"{bad} mismatches with processed data")
-    empty = int(x["num_words"].eq(0).sum())
-    warn("Empty phonetic word sequences", empty, f"{empty} clips")
-
-    # Reproduce the existing speaker-grouped 80/20 split (seed 42).
-    groups = features["speaker_id"]
-    split = GroupShuffleSplit(n_splits=1, test_size=0.20, random_state=42)
-    train, test = next(split.split(features, groups=groups))
-    train_speakers = set(groups.iloc[train])
-    test_speakers = set(groups.iloc[test])
-    overlap = train_speakers & test_speakers
-    check("Train/test speaker separation", not overlap,
-          f"Train: {len(train):,} clips / {len(train_speakers)} speakers; "
-          f"test: {len(test):,} clips / {len(test_speakers)} speakers; overlap: {len(overlap)}")
-    overlap = set(groups) & set(dev["speaker_id"])
-    check("Dev/modeling speaker separation", not overlap, f"{len(overlap)} overlapping speakers")
-    record("Bigram selection protocol", "WARNING", "Existing top bigrams were selected before the split; revise in modeling phase")
-    return save()
 
 # ========== PREPROCESSING ENTRY POINT ==========
 
-def preprocess_data(input_file, output_file):
-    # Never replace an existing dataset, including the input itself.
+def preprocess_data(input_file, output_file, preliminary=False):
+    input_file, output_file = Path(input_file), Path(output_file)
     if output_file.exists():
-        raise FileExistsError(f"Output file already exists: {output_file}")
-
-    df = pd.read_csv(input_file, keep_default_na=False,
-                     dtype={"audio_id": str, "speaker_id": str})
-
-    required = {"audio_id", "speaker_id", "reference_text", "predicted_text", "wer"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"Missing required columns: {sorted(missing)}")
-    if df.empty:
-        raise ValueError("Input dataset is empty.")
-    if df["audio_id"].str.strip().eq("").any() or df["audio_id"].duplicated().any():
-        raise ValueError("Blank or duplicate audio IDs.")
-    if df["speaker_id"].str.strip().eq("").any():
-        raise ValueError("Blank speaker IDs.")
-    if df["reference_text"].str.strip().eq("").any():
-        raise ValueError("Empty reference text.")
-    wer = pd.to_numeric(df["wer"], errors="coerce")
-    if not np.isfinite(wer).all() or wer.lt(0).any():
-        raise ValueError("Invalid WER values.")
-
-    # Retain original metadata and WER. Derive phones from references only.
+        raise FileExistsError(f'Output file already exists: {output_file}')
+    require('.partial' not in input_file.name and not input_file.name.endswith('.tmp'),
+            'Cannot preprocess an unfinished collection.')
+    df = read_csv(input_file)
+    config = verify_collection(input_file, df, preliminary)
+    final_names = {f'{split}_base.en_processed.csv{ext}': split
+                   for split in ('train-other-500', 'test-other') for ext in ('', '.gz')}
+    if config is not None and output_file.name in final_names:
+        require(config['limit'] is None and config['dataset'] == final_names[output_file.name],
+                'A smoke sample or different split must not use a final processed filename.')
+    # Preserve reference spelling and the established feature tokenizer.
+    # Whisper-normalized reference/prediction are used only to verify WER.
     processed = add_phonemes(df)
+    validate_phonemes(processed)
     output_file.parent.mkdir(parents=True, exist_ok=True)
-    processed.to_csv(output_file, index=False, mode="x")
+    temp = output_file.with_name(output_file.name + '.tmp')
+    try:
+        processed.to_csv(temp, index=False, compression='gzip' if output_file.suffix == '.gz' else None)
+        with temp.open('rb') as file:
+            os.fsync(file.fileno())
+        os.link(temp, output_file)  # publish complete file without overwriting
+    finally:
+        temp.unlink(missing_ok=True)
     print_summary(processed)
-    print(f"\nResults saved to {output_file}")
+    print(f'Results saved to {output_file}')
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Preprocess or validate speech data.")
-    parser.add_argument("--validate-only", action="store_true",
-                        help="Audit existing datasets without regenerating them.")
-    parser.add_argument("--input", type=Path, help="Raw transcription CSV.")
-    parser.add_argument("--output", type=Path, help="New processed CSV or CSV.GZ.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--validate-only', action='store_true')
+    parser.add_argument('--preliminary', action='store_true', help='Allow historical or limited smoke data; never final evidence.')
+    parser.add_argument('--input', type=Path)
+    parser.add_argument('--output', type=Path)
+    for flag in ['train-raw', 'train-processed', 'test-raw', 'test-processed', 'features-dir', 'report']:
+        parser.add_argument(f'--{flag}', type=Path)
     args = parser.parse_args()
-
+    audit_options = [args.train_raw, args.train_processed, args.test_raw, args.test_processed, args.features_dir, args.report]
     if args.validate_only:
         if args.input is not None or args.output is not None:
-            parser.error("--validate-only cannot be combined with --input or --output.")
-        return validate_data()
-
-    if args.input is None or args.output is None:
-        parser.error("Provide --input and --output, or use --validate-only.")
-
-    preprocess_data(args.input, args.output)
+            parser.error('--validate-only cannot be combined with --input or --output.')
+        return validate_data(args.preliminary, args.train_raw, args.train_processed,
+                             args.test_raw, args.test_processed, args.features_dir, args.report or (OUTPUT.with_name('data_audit_preliminary.csv') if args.preliminary else OUTPUT))
+    if args.input is None or args.output is None or any(audit_options):
+        parser.error('Provide --input and --output, or use --validate-only with audit options.')
+    preprocess_data(args.input, args.output, args.preliminary)
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     raise SystemExit(main())

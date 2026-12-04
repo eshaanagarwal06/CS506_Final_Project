@@ -687,5 +687,212 @@ class TestVisualization(unittest.TestCase):
                     viz.generate(root,root/'train.csv',root/'other',test=root/'test.csv')
 
 
+# ========== PHASE 5: COLLECTION AND PREPROCESSING RELIABILITY ==========
+
+import collect_data as collection
+import preprocess_data as preprocessing
+from types import SimpleNamespace
+
+
+class TestFinalCollection(unittest.TestCase):
+    def samples(self):
+        return [dict(id=f'{i}-1-0', speaker_id=i, chapter_id=1, text='CAT')
+                for i in range(1, 4)]
+
+    def row(self, sample):
+        return dict(audio_id=sample['id'], speaker_id=str(sample['speaker_id']),
+                    chapter_id='1', reference_text=sample['text'], predicted_text='DOG BIRD',
+                    wer=2., reference_words=1, word_errors=2, substitutions=1,
+                    deletions=0, insertions=1, avg_logprob=None, audio_seconds=1.,
+                    processing_seconds=.1)
+
+    def config(self):
+        return {'expected_clips': 3, 'limit': None, 'model': 'base.en'}
+
+    def test_device_selection_and_precision(self):
+        for available in (True, False):
+            torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: available))
+            self.assertEqual(collection.select_device('cpu', torch), ('cpu', False))
+            self.assertEqual(collection.select_device('auto', torch),
+                             ('cuda', True) if available else ('cpu', False))
+            if available:
+                self.assertEqual(collection.select_device('cuda', torch), ('cuda', True))
+            else:
+                with self.assertRaises(RuntimeError):
+                    collection.select_device('cuda', torch)
+
+    def test_interruption_and_resume(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp)/'sample.csv'
+            samples = self.samples()
+            def interrupted(sample):
+                if sample['id'] == samples[1]['id']:
+                    raise KeyboardInterrupt()
+                return self.row(sample)
+            with self.assertRaises(KeyboardInterrupt):
+                collection.collect_rows(samples, interrupted, output, self.config())
+            self.assertFalse(output.exists())
+            self.assertTrue(Path(str(output)+'.partial.sqlite3').exists())
+            with self.assertRaisesRegex(ValueError, 'configuration differs'):
+                collection.collect_rows(samples, self.row, output, {**self.config(), 'model': 'other'}, True)
+            changed = [dict(samples[0], text='BIRD'), *samples[1:]]
+            with self.assertRaisesRegex(ValueError, 'committed prefix'):
+                collection.collect_rows(changed, self.row, output, self.config(), True)
+            with patch.object(self, 'row', wraps=self.row) as transcribe:
+                meta = collection.collect_rows(samples, transcribe, output, self.config(), True)
+                self.assertEqual(transcribe.call_count, 2)
+            self.assertEqual(meta['clips'], 3)
+            self.assertEqual(meta['sha256'], collection.sha256(output))
+            df = preprocessing.read_csv(output)
+            self.assertEqual(df.columns.tolist(), collection.RAW_COLUMNS)
+            self.assertEqual(df.audio_id.tolist(), [s['id'] for s in samples])
+            self.assertFalse(Path(str(output)+'.partial.sqlite3').exists())
+            preprocessing.validate_raw(df, require_breakdown=True)
+            with self.assertRaises(FileExistsError):
+                collection.collect_rows(samples, self.row, output, self.config())
+
+    def test_incomplete_and_duplicate_collections(self):
+        for samples, message in [(self.samples()[:2], 'Incomplete dataset'),
+                                 ([self.samples()[0]]*3, 'Duplicate audio ID'),
+                                 (self.samples()+[dict(self.samples()[0], id='4-1-0')], 'more clips')]:
+            with TemporaryDirectory() as tmp:
+                output = Path(tmp)/'sample.csv'
+                with self.assertRaisesRegex(ValueError, message):
+                    collection.collect_rows(samples, self.row, output, self.config())
+                self.assertFalse(output.exists())
+                self.assertFalse(collection.metadata_path(output).exists())
+
+    def test_limited_collection(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp)/'sample.csv'
+            meta = collection.collect_rows(self.samples(), self.row, output,
+                                           {'expected_clips': 1, 'limit': 1})
+            self.assertEqual(meta['clips'], 1)
+
+    def test_invalid_collection_configuration(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for dataset, model, limit, name in [
+                ('train-other-500', 'tiny.en', 1, 'sample.csv'),
+                ('test-other', 'base.en', 2940, 'sample.csv'),
+                ('test-other', 'base.en', 1, 'test-other_base.en_results.csv'),
+                ('test-other', 'base.en', None, 'train-other-500_base.en_results.csv')]:
+                with self.assertRaises(ValueError):
+                    collection.collect_data(dataset, model, limit, root/name)
+
+    def test_error_breakdown(self):
+        normalizer = EnglishTextNormalizer()
+        result = collection.error_details('CAT', 'DOG BIRD', normalizer)
+        self.assertEqual(result['word_errors'], 2)
+        self.assertEqual(result['substitutions'], 1)
+        self.assertEqual(result['deletions'], 0)
+        self.assertEqual(result['insertions'], 1)
+        self.assertEqual(result['wer'], 2.)
+
+
+class TestFinalPreprocessing(unittest.TestCase):
+    def raw(self):
+        test = TestFinalCollection()
+        return pd.DataFrame([test.row(sample) for sample in test.samples()]).fillna('')
+
+    def test_counts_and_extreme_wer(self):
+        frame = self.raw()
+        preprocessing.validate_raw(frame, require_breakdown=True)
+        for col, value, message in [('wer', 1., 'WER does not match'),
+                                    ('insertions', 2, 'breakdown'),
+                                    ('reference_words', 0, 'Invalid word-error counts'),
+                                    ('audio_seconds', -1, 'Invalid audio_seconds')]:
+            bad = frame.copy(); bad.loc[0, col] = value
+            with self.assertRaisesRegex(ValueError, message):
+                preprocessing.validate_raw(bad, require_breakdown=True)
+        bad = pd.concat([frame, frame.iloc[:1]], ignore_index=True)
+        with self.assertRaisesRegex(ValueError, 'Duplicate audio IDs'):
+            preprocessing.validate_raw(bad)
+
+    def test_g2p_fallback(self):
+        preprocessing.pronounce_word.cache_clear()
+        try:
+            with patch.object(preprocessing, '_cmu', {}), patch.object(preprocessing, '_g2p', return_value=['K', 'AE1', 'T', ' ']) as g2p:
+                row = preprocessing.extract_phonemes('NONCEWORD')
+                self.assertEqual(row['phonemes'], 'K AE T')
+                self.assertEqual(row['g2p_words'], 'nonceword')
+                self.assertEqual(row['unresolved_words'], '')
+                g2p.assert_called_once_with('nonceword')
+        finally:
+            preprocessing.pronounce_word.cache_clear()
+
+    def test_unresolved_pronunciation_rejected(self):
+        frame = preprocessing.add_phonemes(self.raw())
+        frame.loc[0, 'unresolved_words'] = 'cat'
+        with self.assertRaisesRegex(ValueError, 'Unresolved'):
+            preprocessing.validate_phonemes(frame)
+
+    def test_collection_protocol_separation(self):
+        keys = ['schema_version', 'dataset_repo', 'revision', 'model', 'device', 'inference',
+                'normalization', 'seed', 'python', 'versions', 'hardware', 'cuda', 'collector_sha256']
+        train = dict.fromkeys(keys, 'same')
+        preprocessing.same_protocol(train, dict(train, dataset='test-other'))
+        with self.assertRaisesRegex(ValueError, 'protocols differ'):
+            preprocessing.same_protocol(train, dict(train, device='different'))
+
+    def test_train_test_separation(self):
+        frame = self.raw()
+        preprocessing.validate_separation(frame.iloc[:2], frame.iloc[2:])
+        with self.assertRaisesRegex(ValueError, 'audio ID overlap'):
+            preprocessing.validate_separation(frame, frame)
+        test = frame.iloc[2:].copy(); test.loc[:, 'speaker_id'] = frame.iloc[0].speaker_id
+        with self.assertRaisesRegex(ValueError, 'speaker overlap'):
+            preprocessing.validate_separation(frame.iloc[:2], test)
+
+    def test_legacy_preprocessing_and_feature_compatibility(self):
+        with TemporaryDirectory() as tmp:
+            raw = Path(tmp)/'raw.csv'; out = Path(tmp)/'processed.csv.gz'
+            frame = self.raw().drop(columns=preprocessing.ERROR_COLUMNS)
+            frame.to_csv(raw, index=False)
+            with self.assertRaisesRegex(ValueError, 'Missing collection metadata'):
+                preprocessing.preprocess_data(raw, out)
+            preprocessing.preprocess_data(raw, out, preliminary=True)
+            processed = preprocessing.read_csv(out)
+            preprocessing.validate_alignment(preprocessing.read_csv(raw), processed)
+            data = prepare_dataset(processed)
+            state = fit_features(data, np.arange(len(data.metadata)))
+            features = transform_features(data, np.arange(len(data.metadata)), state)
+            self.assertEqual(data.metadata.wer.tolist(), [2., 2., 2.])
+            self.assertFalse(set(collection.RAW_COLUMNS) & set(features.columns))
+            self.assertTrue(np.isfinite(features.to_numpy()).all())
+
+    def test_new_collection_preprocessing(self):
+        # Actual Whisper normalization/jiwer, mocked transcription only.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp); raw = root/'raw.csv'; processed = root/'processed.csv.gz'
+            test = TestFinalCollection()
+            config = {'schema_version': 2, 'dataset_repo': collection.DATASET_REPO,
+                      'revision': collection.DATASET_REVISION, 'dataset': 'train-other-500',
+                      'dataset_config': 'other', 'split': 'train.500', 'model': 'base.en',
+                      'limit': 3, 'expected_clips': 3, 'device': 'cpu',
+                      'inference': collection.inference_settings(False), 'seed': collection.SEED,
+                      'normalization': collection.NORMALIZATION, 'python': 'test',
+                      'versions': {'test': '1'}, 'collector_sha256': 'a'*64}
+            collection.collect_rows(test.samples(), test.row, raw, config)
+            with self.assertRaisesRegex(ValueError, 'complete final splits'):
+                preprocessing.preprocess_data(raw, processed)
+            preprocessing.preprocess_data(raw, processed, preliminary=True)
+            frame = preprocessing.read_csv(processed)
+            self.assertEqual(frame.word_errors.tolist(), [2]*3)
+            preprocessing.validate_alignment(preprocessing.read_csv(raw), frame)
+            with self.assertRaisesRegex(ValueError, 'final processed filename'):
+                preprocessing.preprocess_data(raw, root/'train-other-500_base.en_processed.csv.gz', True)
+
+    def test_preliminary_audit_no_legacy_features(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp); raw = root/'raw.csv'; processed = root/'processed.csv'
+            self.raw().drop(columns=preprocessing.ERROR_COLUMNS).to_csv(raw, index=False)
+            preprocessing.preprocess_data(raw, processed, preliminary=True)
+            report = root/'audit.csv'
+            self.assertEqual(preprocessing.validate_data(True, raw, processed, report_path=report), 0)
+            self.assertNotIn('FAIL', pd.read_csv(report).status.tolist())
+            self.assertEqual(preprocessing.validate_data(False, raw, processed, report_path=report), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,3 +44,5 @@ results/experiments/**/final_train_state.json
 
 # Preliminary visualization outputs are never final research results
 results/visualizations/smoke*/
+# Resumable collection checkpoints (including SQLite journal files)
+*.partial.sqlite3*

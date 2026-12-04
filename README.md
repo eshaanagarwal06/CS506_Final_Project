@@ -1,10 +1,53 @@
 # Analyzing and Predicting Speech Recognition Errors Using Phonetic Patterns
 
-## Current pipeline — Phase 4
+## Current pipeline — Phase 5
 
 The current research question is whether phonetic features improve prediction of Whisper `base.en` clip-level WER beyond textual characteristics, lexical rarity and dictionary coverage. The November check-in material below is retained for historical context; its model scores, old split, paths and commands are **not** the final experimental protocol. `dev-other` is not used by the new experiments.
 
 The active workflow is `src/collect_data.py` → `src/preprocess_data.py` → `src/features.py` → `src/experiments.py` → `src/visualize.py`. The old modeling, feature-building and visualization scripts are retired. Historical commands and scores below are retained only as November check-in documentation; do not execute them.
+
+### Data collection and preprocessing (Phase 5)
+
+LibriSpeech is publicly available read English speech paired with reference transcripts ([dataset card and pinned revision](https://huggingface.co/datasets/openslr/librispeech_asr/blob/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/README.md)). The `other` subsets are chosen because they contain more challenging recordings. Full training uses 148,688 clips (`train-other-500`); independent evaluation uses 2,939 clips (`test-other`). Do not collect `dev-other` for the final experiment. Both final collections must run with the same code, Python/package versions, dataset revision, device/precision and inference settings on the same GPU environment.
+
+Whisper `base.en` uses English transcription, the explicit temperature fallback schedule, within-clip text conditioning and a deterministic per-audio-ID random seed (base seed 42). `--device auto` selects CUDA/FP16 if available, CPU/FP32 otherwise; explicitly request `--device cuda` for the final GPU run. A Mac CPU smoke test cannot establish CUDA behavior or cross-hardware bitwise reproducibility. The pinned revision fixes the dataset files, while library versions and the collector hash are recorded in each raw CSV's `.metadata.json` sidecar. Keep that sidecar with the raw CSV. The default dataset revision should only be changed deliberately for **both** final splits.
+
+Collection writes each successful clip to a transactional SQLite checkpoint (`.partial.sqlite3`, Python standard library). If interrupted, repeat the **identical** command with `--resume`; previously committed IDs and references are verified against the replayed stream and are not transcribed again. Streaming may re-read/download prior audio to reach the checkpoint. Do not run two collectors on the same output path. A mismatched configuration or legacy `.partial.csv` is rejected; preserve it and choose a new path if necessary. Final CSV publication occurs only after the expected number of unique clips is collected. The temporary files and SQLite checkpoints should remain on a local filesystem supporting hard links (e.g., APFS or ext4); retain them across interrupted sessions. An interruption before the checkpoint schema is initialized may require a new output path. No full dataset is silently overwritten.
+
+**Local verification only (Mac):** use a new output directory and do not launch full-dataset transcription.
+
+```bash
+python -m pip check
+python -m py_compile src/*.py tests/test_pipeline.py
+python -m unittest discover -s tests -v
+python src/collect_data.py --dataset train-other-500 --model base.en --device cpu --limit 5 --output data/raw/phase5_smoke/train-other-500_base.en_sample_5.csv
+python src/preprocess_data.py --preliminary --input data/raw/phase5_smoke/train-other-500_base.en_sample_5.csv --output data/processed/phase5_smoke/train-other-500_base.en_sample_5_processed.csv.gz
+```
+
+To test real recovery, interrupt the collector after at least one clip has been committed, before it finishes, then rerun the same collection command with `--resume`. If the run has already completed, do not attempt to resume it; the automated interruption test covers recovery without expensive inference. If needed, use a fresh sample output path. Never name a limited sample as a final dataset. `--preliminary` allows historical CSVs without collection metadata or small collected samples, but still enforces valid error counts and usable phonemes. Historical WER counts are checked arithmetically; they lack new manifests and separate error counts. Newly collected CSVs are checked against their hash, expected size and transcript-level WER recalculation.
+
+Reprocess the historical raw training data into a **new** file so that existing November/Phase 2–4 artifacts remain untouched:
+
+```bash
+python src/preprocess_data.py --preliminary --input data/raw/train-other-500_base.en_results.csv --output data/processed/phase5_preliminary/train-other-500_base.en_processed.csv.gz
+python src/preprocess_data.py --validate-only --preliminary --train-processed data/processed/phase5_preliminary/train-other-500_base.en_processed.csv.gz
+```
+
+The preliminary audit defaults to `results/data_audit_preliminary.csv`, leaving the old `results/data_audit.csv` intact. It explicitly warns that legacy collection provenance is unavailable. No dev-other or legacy 71-feature tables are required. You may specify raw/processed paths and `--features-dir` to audit the saved five-fold assignments, state sizes and 76-predictor allowlists (not a proof of fold-local fitting by themselves; the feature-engineering tests verify fitting behavior).
+
+Cleaning preserves original reference and predicted transcripts. WER is calculated from Whisper English-normalized text, including the established removal of hyphens between letters. The feature tokenizer intentionally continues to use lowercase reference spelling and its existing word pattern so that the agreed lexical/phonetic methodology is unchanged. CMUdict uses its first pronunciation, G2P supplies missing pronunciations, stress digits are stripped and word boundaries are retained. Blank IDs, duplicate clips, invalid counts, nonfinite WER, inconsistent pronunciation and incomplete final datasets are rejected rather than silently filtered. Empty ASR predictions and WER greater than 100% are valid. Newly recorded substitutions, deletions and insertions, confidence and processing/audio durations are metadata, never predictors. Processed files retain raw metadata and add the five phoneme columns. The output is published only after validation succeeds.
+
+**Final GPU execution (teammate, after Phase 6):** archive the preliminary raw and processed files outside the canonical final paths before collecting. Keep the historical files and all smoke results intact. Do not run these commands during Phase 5.
+
+```bash
+python src/collect_data.py --dataset train-other-500 --model base.en --device cuda
+python src/collect_data.py --dataset test-other --model base.en --device cuda
+python src/preprocess_data.py --input data/raw/train-other-500_base.en_results.csv --output data/processed/train-other-500_base.en_processed.csv.gz
+python src/preprocess_data.py --input data/raw/test-other_base.en_results.csv --output data/processed/test-other_base.en_processed.csv.gz
+python src/preprocess_data.py --validate-only
+```
+
+The final audit checks both raw/processed pairs, hashes, exact counts, matching settings, raw/processed metadata and disjoint audio/speaker IDs. It does not report independent test performance or use test data for feature/model selection. Only proceed to development/fitting/evaluation after this audit has no FAIL rows. `results/data_audit.csv` currently contains the historical Phase 1 audit and will be replaced by this final audit. Full collection, G2P regeneration on the Mac, and CUDA smoke verification must be confirmed separately; no full-scale final run has been performed in Phase 5.
 
 ### Verify the implementation (preliminary data only)
 
@@ -41,7 +84,7 @@ Optional missing feature states, fold scores, predictions and speaker metrics ar
 
 ### Final execution — only after consistent data recollection
 
-The full `train-other-500` split is for model development and final fitting. `test-other` is reserved for independent evaluation. Collect both using the same Whisper `base.en` protocol; document provenance, expected clip/speaker counts, exclusions and preprocessing before running these commands. The modeling code enforces the processed filename convention and disjoint IDs but cannot independently prove dataset provenance or that a file is complete.
+The full `train-other-500` split is for model development and final fitting. `test-other` is reserved for independent evaluation. Collect both using the same Whisper `base.en` protocol and complete the strict Phase 5 data audit before running these commands. The modeling code enforces the processed filename convention and disjoint IDs but cannot independently prove dataset provenance or that a file is complete.
 
 ```bash
 python src/experiments.py cv \
