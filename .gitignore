@@ -31,3 +31,13 @@ data/features/
 # Temporary files and logs
 *.tmp
 *.log
+
+# Unified experiments: keep compact final summaries, not large artifacts
+results/experiments/smoke*/
+results/experiments/**/feature_states/
+results/experiments/**/models/
+results/experiments/**/cv_predictions.csv.gz
+results/experiments/**/test_predictions.csv.gz
+results/experiments/**/fold_assignments.csv
+results/experiments/**/final_train_ids.csv.gz
+results/experiments/**/final_train_state.json

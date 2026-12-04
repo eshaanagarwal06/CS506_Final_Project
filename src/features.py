@@ -159,7 +159,7 @@ def feature_columns(state):
     return {'text': text, 'text_coverage': control, 'phonetic': phonetic,
             'text_structure': control + STRUCTURE, 'text_unigrams': control + UNIGRAMS,
             'text_bigrams': control + bigrams, 'text_diversity_rarity': control + DIVERSITY,
-            'all': control + phonetic}
+            'text_phonetic': text + phonetic, 'all': control + phonetic}
 
 
 def transform_features(data, indices, state):

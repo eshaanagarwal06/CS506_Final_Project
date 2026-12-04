@@ -1,4 +1,62 @@
 # Analyzing and Predicting Speech Recognition Errors Using Phonetic Patterns
+
+## Current pipeline — Phase 3
+
+The current research question is whether phonetic features improve prediction of Whisper `base.en` clip-level WER beyond textual characteristics, lexical rarity and dictionary coverage. The November check-in material below is retained for historical context; its model scores, old split, paths and commands are **not** the final experimental protocol. `dev-other` is not used by the new experiments.
+
+The active modeling workflow is `src/collect_data.py` → `src/preprocess_data.py` → `src/features.py` → `src/experiments.py`. Visualization will be updated separately; the existing visualization code and November results remain historical. The new modeling script replaces `train_models.py`, `train_nn.py` and `feature_ablation.py`. The old `build_features.py` and its precomputed matrices are not used for modeling.
+
+### Verify the implementation (preliminary data only)
+
+Run from the repository root with the project virtual environment activated:
+
+```bash
+python -m py_compile src/features.py src/experiments.py tests/test_pipeline.py
+python -m unittest discover -s tests -v
+python src/experiments.py smoke \
+    --train data/processed/train-other-500_base.en_processed.csv.gz \
+    --max-speakers 30 --test-speakers 5 \
+    --output-dir results/experiments/smoke_v1
+```
+
+Use the actual path of the existing processed preliminary dataset if it differs. The smoke mode selects complete, nonoverlapping speaker groups before fitting any feature statistics, runs all 210 development fits with reduced training budgets, freezes selections, refits selected models and evaluates on the reserved preliminary speakers. Smoke scores are not final research results. Each run requires a new output directory. The expected test inventory is 42 tests; completion of local verification must be checked in the terminal.
+
+### Final execution — only after consistent data recollection
+
+The full `train-other-500` split is for model development and final fitting. `test-other` is reserved for independent evaluation. Collect both using the same Whisper `base.en` protocol; document provenance, expected clip/speaker counts, exclusions and preprocessing before running these commands. The modeling code enforces the processed filename convention and disjoint IDs but cannot independently prove dataset provenance or that a file is complete.
+
+```bash
+python src/experiments.py cv \
+    --train data/processed/train-other-500_base.en_processed.csv.gz \
+    --output-dir results/experiments/final_v1 \
+    --n-jobs 4 --threads 2
+python src/experiments.py fit \
+    --train data/processed/train-other-500_base.en_processed.csv.gz \
+    --run-dir results/experiments/final_v1
+python src/experiments.py evaluate \
+    --test data/processed/test-other_base.en_processed.csv.gz \
+    --run-dir results/experiments/final_v1
+```
+
+Adjust CPU workers and threads to the execution machine. Do not execute the full workflow as a smoke test. Keep the same code, dependency versions, input training file and complete run directory between stages. The code checks hashes, rejects smoke runs in production stages and refuses overwrites. If a stage fails after starting, preserve the partial artifacts and use a fresh run after diagnosing the error. Only load trusted local serialized model artifacts.
+
+### Experimental design
+
+- Five reproducible speaker-grouped folds (seed 42), with word rarity, word surprisal, phoneme bigram vocabulary and bigram surprisal fitted on the training portion of each fold. Scaling for Ridge/MLP is inside the model pipeline. Automatic internal early stopping is disabled.
+- Nine feature configurations: `text`, `text_coverage`, `phonetic`, `text_structure`, `text_unigrams`, `text_bigrams`, `text_diversity_rarity`, `text_phonetic`, `all`. Four additional leave-one-group-out configurations are evaluated for the selected research family. The 36 learned core combinations, two constants and four ablation combinations require 210 fold fits.
+- Mean and median constants are fitted on training WER. Ridge uses alpha 10; Random Forest uses 100 trees, max depth 16, min leaf size 10 and max features 0.8; HGB uses 200 iterations, learning rate 0.05, 15 leaves, min leaf size 20 and L2 1; MLP uses 64/32 ReLU units, Adam, alpha 1, batch 1024, learning rate 0.001 and 150 epochs. These are fixed configurations, not optimized hyperparameters. Models use squared-error objectives where applicable; ranking uses pooled out-of-fold MAE.
+- Predictions are clipped at zero, never at one. MAE is primary; RMSE, R² and speaker-macro MAE are secondary. WER and MAE are fractions (0.05 corresponds to five percentage points). Undefined R² is left missing.
+- The primary research comparison is `text_coverage` versus `all` within the family minimizing their average pooled CV MAE. The best learned predictive configuration is separately chosen from the 36 core combinations. The final refit includes both baselines, the selected family with `text`, `text_coverage` and `all`, and the best learned configuration, deduplicated. The independent test is not used to select or refit models.
+- Group-level add-one and remove-one comparisons use paired clip errors aggregated by speaker. Positive delta MAE means the extended configuration reduces error. Cluster bootstrap intervals use 5,000 resamples in full runs, with a two-sided 10,000-repetition speaker sign-flip test only for the frozen primary independent comparison. The test assumes independent speaker clusters and symmetric/exchangeable paired differences under the null. CV intervals are exploratory and conditional on the realized OOF predictions, not estimates of full training variability. Other comparisons are exploratory (no p-values). Smoke resampling budgets are reduced.
+
+### Saved artifacts
+
+Each run writes `run_config.json`, fold assignments, fold-specific feature states and feature groups, CV fold metrics, pooled summaries, compressed per-clip predictions, speaker metrics, comparisons, ablation summaries and `selected_models.json`. Final fitting saves the full training state, training IDs, model diagnostics and serialized models with a hashed `fitted_models.json` manifest. Evaluation writes `test_metrics.csv`, `test_predictions.csv.gz`, `test_speaker_metrics.csv`, `test_comparisons.csv` and `evaluation_complete.json`. Keep the full run locally; Git ignores large generated files and smoke runs while retaining compact final summaries. A successful smoke run demonstrates functionality, not predictive improvement. No final WER results have been generated yet.
+
+---
+
+## November check-in archive (historical)
+
 ## Description:
 
 This project investigates whether the phonetic composition of a spoken sentence can predict the Word Error Rate (WER) of an automatic speech recognition (ASR) system. We use two LibriSpeech splits, which pair read English audio with verified transcripts: `dev-other` (2,864 clips, 33 speakers) for exploratory analysis and `train-other-500` (148,688 clips, 1,166 speakers) for modeling. Each clip was transcribed with OpenAI Whisper Base English (`base.en`), and the output was compared with the reference transcript to compute WER.

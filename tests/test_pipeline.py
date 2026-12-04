@@ -235,5 +235,323 @@ class TestFeatureEngineering(unittest.TestCase):
                 fit_features(data, indices)
 
 
+# ========== EXPERIMENTS ==========
+
+from experiments import (BASELINE_NAMES, MODEL_NAMES, FEATURE_CONFIGS,
+                         make_model, select_features, predict_wer,
+                         regression_metrics, speaker_macro_mae)
+from sklearn.exceptions import ConvergenceWarning
+import warnings
+
+
+class TestExperiments(unittest.TestCase):
+    def test_nine_feature_configurations(self):
+        # A full 20-bigram vocabulary gives the expected production dimensions.
+        state = {'top_bigrams': [f'AA_{p}' for p in
+                                 'AA AE AH AO AW AY B CH D DH EH ER EY F G HH IH IY JH K'.split()]}
+        configs = feature_columns(state)
+        expected = {'text': 7, 'text_coverage': 8, 'phonetic': 68,
+                    'text_structure': 14, 'text_unigrams': 47,
+                    'text_bigrams': 28, 'text_diversity_rarity': 11,
+                    'text_phonetic': 75, 'all': 76}
+        self.assertEqual(tuple(configs), FEATURE_CONFIGS)
+        self.assertEqual({k: len(v) for k, v in configs.items()}, expected)
+        for columns in configs.values():
+            self.assertEqual(len(columns), len(set(columns)))
+            self.assertTrue(set(columns) <= set(configs['all']))
+        self.assertEqual(set(configs['text_phonetic']),
+                         set(configs['text']) | set(configs['phonetic']))
+        self.assertEqual(set(configs['all']) - set(configs['text_phonetic']),
+                         {'g2p_word_ratio'})
+        self.assertFalse(set(configs['all']) & {'audio_id', 'speaker_id', 'wer', 'predicted_text'})
+
+    def test_feature_selection_uses_fold_allowlist(self):
+        data = prepare_dataset(TestFeatureEngineering().fixture())
+        state = fit_features(data, [0, 1, 2, 3, 4, 5])
+        X = transform_features(data, [6], state)
+        X['wer'] = 99
+        for name in FEATURE_CONFIGS:
+            selected = select_features(X, state, name)
+            self.assertEqual(selected.columns.tolist(), feature_columns(state)[name])
+            self.assertNotIn('wer', selected.columns)
+        with self.assertRaises(ValueError):
+            select_features(X, state, 'unknown')
+        with self.assertRaises(ValueError):
+            select_features(X.drop(columns=['num_words']), state, 'text')
+        X.loc[0, 'num_words'] = np.nan
+        with self.assertRaises(ValueError):
+            select_features(X, state, 'text')
+
+    def test_constant_baselines(self):
+        X = np.zeros((3, 1))
+        y = [0., 0., 3.]
+        for name, expected in [('mean', 1.), ('median', 0.)]:
+            model = make_model(name).fit(X, y)
+            np.testing.assert_allclose(predict_wer(model, [[100.], [-100.]]), expected)
+
+    def test_nonnegative_predictions(self):
+        class FixedModel:
+            def predict(self, X):
+                return [-0.5, 0., 0.4, 2.5]
+        np.testing.assert_allclose(predict_wer(FixedModel(), np.zeros((4, 1))),
+                                   [0., 0., 0.4, 2.5])
+
+    def test_invalid_predictions(self):
+        class BadModel:
+            def predict(self, X):
+                return [np.nan]
+        with self.assertRaises(ValueError):
+            predict_wer(BadModel(), [[0.]])
+        class WrongLength:
+            def predict(self, X):
+                return [0., 1.]
+        with self.assertRaises(ValueError):
+            predict_wer(WrongLength(), [[0.]])
+
+    def test_regression_metrics(self):
+        metrics = regression_metrics([0., 1., 2.], [0., 0., 2.])
+        self.assertAlmostEqual(metrics['mae'], 1/3)
+        self.assertAlmostEqual(metrics['rmse'], np.sqrt(1/3))
+        self.assertAlmostEqual(metrics['r2'], 0.5)
+        self.assertLess(regression_metrics([0., 1.], [3., 3.])['r2'], 0)
+
+    def test_undefined_r2(self):
+        self.assertIsNone(regression_metrics([0.], [0.])['r2'])
+        self.assertIsNone(regression_metrics([1., 1.], [1., 2.])['r2'])
+
+    def test_invalid_metric_inputs(self):
+        for actual, predicted in [([], []), ([0.], [0., 1.]),
+                                  ([np.inf], [0.]), ([0.], [np.nan]),
+                                  ([-1.], [0.]), ([0.], [-1.]),
+                                  ([[0.]], [[0.]])]:
+            with self.subTest(actual=actual, predicted=predicted):
+                with self.assertRaises(ValueError):
+                    regression_metrics(actual, predicted)
+
+    def test_speaker_macro_mae(self):
+        actual = [0., 0., 0., 0.]
+        predicted = [0., 0., 0., 2.]
+        self.assertAlmostEqual(regression_metrics(actual, predicted)['mae'], 0.5)
+        self.assertAlmostEqual(speaker_macro_mae(actual, predicted, ['a','a','a','b']), 1.)
+        for groups in [['a'], ['a','a','a',None], ['a','a','a','']]:
+            with self.assertRaises(ValueError):
+                speaker_macro_mae(actual, predicted, groups)
+
+    def test_scaling_uses_training_rows_only(self):
+        X_train = np.array([[0., 2.], [2., 4.], [4., 6.]])
+        X_val = np.array([[1000., 2000.]])
+        for name in ('ridge', 'mlp'):
+            model = make_model(name, smoke=True)
+            # Three-row fixture is smaller than the smoke mini-batch.
+            if name == 'mlp':
+                model.set_params(mlpregressor__batch_size=3)
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', ConvergenceWarning)
+                model.fit(X_train, [0., 0.5, 1.])
+            scaler = model.named_steps['standardscaler']
+            np.testing.assert_allclose(scaler.mean_, [2., 4.])
+            predict_wer(model, X_val)
+            np.testing.assert_allclose(scaler.mean_, [2., 4.])
+
+    def test_model_configuration(self):
+        for smoke in (False, True):
+            hgb = make_model('hist_gradient_boosting', smoke=smoke)
+            mlp = make_model('mlp', smoke=smoke).named_steps['mlpregressor']
+            self.assertFalse(hgb.early_stopping)
+            self.assertFalse(mlp.early_stopping)
+            self.assertGreater(mlp.n_iter_no_change, mlp.max_iter)
+            self.assertEqual(hgb.max_iter, 5 if smoke else 200)
+            self.assertEqual(mlp.max_iter, 3 if smoke else 150)
+            self.assertEqual(make_model('random_forest', smoke=smoke).n_estimators,
+                             5 if smoke else 100)
+        self.assertIsNot(make_model('ridge'), make_model('ridge'))
+        with self.assertRaises(ValueError):
+            make_model('unknown')
+
+    def test_all_models_fit_and_predict(self):
+        rng = np.random.default_rng(42)
+        X = rng.normal(size=(80, 4))
+        y = np.maximum(0, 0.2 + 0.1 * X[:, 0])
+        for name in BASELINE_NAMES + MODEL_NAMES:
+            with self.subTest(model=name):
+                model = make_model(name, smoke=True, n_jobs=1)
+                with warnings.catch_warnings():
+                    # A three-epoch MLP is deliberately not converged.
+                    warnings.simplefilter('ignore', ConvergenceWarning)
+                    model.fit(X[:64], y[:64])
+                predictions = predict_wer(model, X[64:])
+                self.assertEqual(predictions.shape, (16,))
+                self.assertTrue(np.isfinite(predictions).all())
+                self.assertTrue((predictions >= 0).all())
+                self.assertTrue(np.isfinite(regression_metrics(y[64:], predictions)['mae']))
+
+
+# ========== GROUPED EXPERIMENT INTEGRATION ==========
+
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from threadpoolctl import threadpool_limits
+import joblib
+import experiments as exp
+
+
+class TestUnifiedExperiments(unittest.TestCase):
+    def fixture(self):
+        # Eight distinct speakers with two clips each; unique audio identifiers.
+        rows = []
+        source = TestFeatureEngineering().fixture()
+        for i in range(8):
+            for j in range(2):
+                row = source.iloc[(i+j) % len(source)].to_dict()
+                row.update(audio_id=f'{i}-{j}', speaker_id=f's{i}', wer=(i+j)/10)
+                rows.append(row)
+        return pd.DataFrame(rows)
+
+    def test_ablation_columns(self):
+        state = {'top_bigrams': ['K_AE', 'AE_T']}
+        configs = exp.experiment_columns(state)
+        for name, removed in zip(exp.ABLATIONS, [exp.STRUCTURE, exp.UNIGRAMS,
+                                                ['bi_K_AE', 'bi_AE_T'], exp.DIVERSITY]):
+            self.assertEqual(configs[name], [c for c in configs['all'] if c not in removed])
+            self.assertTrue(set(configs[exp.CONTROL]) <= set(configs[name]))
+
+    def test_smoke_split_reproducible_and_disjoint(self):
+        frame = self.fixture()
+        train, test = exp.smoke_split(frame, 6, 2)
+        a, b = exp.smoke_split(frame.sample(frac=1, random_state=3), 6, 2)
+        self.assertEqual(set(train.audio_id), set(a.audio_id))
+        self.assertEqual(set(test.audio_id), set(b.audio_id))
+        self.assertEqual(train.speaker_id.nunique(), 6)
+        self.assertEqual(test.speaker_id.nunique(), 2)
+        self.assertEqual(len(train), 12)
+        exp.require_disjoint(train, test)
+        with self.assertRaises(ValueError):
+            exp.smoke_split(frame, 7, 2)
+
+    def test_overlap_rejection(self):
+        train = pd.DataFrame({'speaker_id':['a'], 'audio_id':['clip1']})
+        for test in [pd.DataFrame({'speaker_id':['a'], 'audio_id':['clip2']}),
+                     pd.DataFrame({'speaker_id':['b'], 'audio_id':['clip1']})]:
+            with self.assertRaises(ValueError):
+                exp.require_disjoint(train, test)
+
+    def test_model_selection_core_only_and_ties(self):
+        rows = [{'model':m, 'feature_config':c, 'mae':1.0} for m,c in exp.core_pairs()]
+        frame = pd.DataFrame(rows)
+        frame.loc[(frame.model == 'ridge') & (frame.feature_config == 'all'), 'mae'] = .3
+        frame.loc[(frame.model == 'ridge') & (frame.feature_config == 'text_coverage'), 'mae'] = .2
+        frame.loc[(frame.model == 'mlp') & (frame.feature_config == 'text'), 'mae'] = .1
+        frame.loc[frame.model == 'median', 'mae'] = .01
+        frame = pd.concat([frame, pd.DataFrame([{'model':'ridge', 'feature_config':exp.ABLATIONS[0], 'mae':0.0}])], ignore_index=True)
+        selection = exp.select_models(frame)
+        self.assertEqual(selection['primary_family'], 'ridge')
+        self.assertEqual(selection['best_predictive_model'], ['mlp','text'])
+        self.assertEqual(len(selection['final_pairs']), 6)
+        self.assertEqual(selection, exp.select_models(frame.sample(frac=1, random_state=2)))
+        frame.loc[frame.feature_config != exp.ABLATIONS[0], 'mae'] = 1.
+        self.assertEqual(exp.select_models(frame)['primary_family'], sorted(exp.MODEL_NAMES)[0])
+
+    def pair_fixture(self):
+        metadata = pd.DataFrame({'audio_id':['a','b','c'], 'speaker_id':['s1','s1','s2'], 'wer':[0.,0.,0.]})
+        c = exp.prediction_frame(metadata, ('ridge','text_coverage'), [2.,2.,1.], [0,0,1])
+        e = exp.prediction_frame(metadata, ('ridge','all'), [1.,1.,2.], [0,0,1])
+        return c,e
+
+    def test_paired_statistics_weighting_and_reproducibility(self):
+        c,e = self.pair_fixture()
+        stats = exp.paired_statistics(c, e, n_boot=200, n_perm=300)
+        self.assertAlmostEqual(stats['delta_mae'], 1/3)
+        self.assertAlmostEqual(stats['delta_speaker_macro_mae'], 0.)
+        self.assertAlmostEqual(stats['relative_mae_improvement'], 1/5)
+        self.assertEqual(stats['n_speakers'], 2)
+        self.assertEqual(stats, exp.paired_statistics(c, e.iloc[::-1], n_boot=200, n_perm=300))
+        self.assertTrue(0 < stats['p_value'] <= 1)
+        equal = exp.paired_statistics(c,c,n_boot=20,n_perm=20)
+        self.assertEqual(equal['delta_ci_low'], 0.)
+        self.assertEqual(equal['delta_ci_high'], 0.)
+        self.assertEqual(equal['p_value'], 1.)
+
+    def test_paired_statistics_rejects_misalignment(self):
+        c,e = self.pair_fixture()
+        for bad in [e.iloc[:2], pd.concat([e,e.iloc[:1]], ignore_index=True),
+                    e.assign(speaker_id='other'), e.assign(actual_wer=1.), e.assign(fold=9)]:
+            with self.assertRaises(ValueError):
+                exp.paired_statistics(c,bad,n_boot=10)
+
+    def test_production_split_names(self):
+        exp.validate_declared_path('train-other-500_base.en_processed.csv.gz', 'train-other-500')
+        exp.validate_declared_path('test-other_base.en_processed.csv', 'test-other')
+        for path in ('dev-other_base.en_processed.csv','test-other_base.en_processed.csv','train-other-500_tiny_processed.csv'):
+            with self.assertRaises(ValueError):
+                exp.validate_declared_path(path,'train-other-500')
+
+    def test_end_to_end_smoke_and_artifacts(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, run = root/'preliminary.csv', root/'smoke'
+            self.fixture().to_csv(source, index=False)
+            with threadpool_limits(limits=1):
+                self.assertEqual(exp.main(['smoke','--train',str(source),'--output-dir',str(run),
+                                           '--max-speakers','6','--test-speakers','2']), 0)
+            config = exp.read_json(run/'run_config.json')
+            self.assertTrue(config['smoke'])
+            self.assertEqual(config['training_data']['speakers'],6)
+            self.assertEqual(config['smoke_holdout']['speakers'],2)
+            self.assertTrue(exp.read_json(run/'evaluation_complete.json')['smoke'])
+            summary = pd.read_csv(run/'cv_summary.csv')
+            self.assertEqual(len(summary),42)
+            metrics = pd.read_csv(run/'cv_fold_metrics.csv')
+            self.assertEqual(len(metrics),210)
+            self.assertEqual(metrics.groupby(exp.KEY).fold.nunique().min(),5)
+            oof = pd.read_csv(run/'cv_predictions.csv.gz', dtype={'audio_id':str,'speaker_id':str})
+            self.assertEqual(len(oof),42*12)
+            self.assertFalse(oof.duplicated(exp.KEY+['audio_id']).any())
+            self.assertEqual(oof.groupby('speaker_id').fold.nunique().max(),1)
+            self.assertTrue((oof.predicted_wer >= 0).all())
+            self.assertEqual(len(pd.read_csv(run/'ablation_summary.csv')),20)
+            comparisons = pd.read_csv(run/'cv_comparisons.csv')
+            self.assertTrue(comparisons.p_value.isna().all())
+            test_comparisons = pd.read_csv(run/'test_comparisons.csv')
+            self.assertEqual(test_comparisons.p_value.notna().sum(),1)
+            frame = exp.read_frame(source)
+            dev_frame,test_frame = exp.smoke_split(frame,6,2)
+            dev,test = prepare_dataset(dev_frame),prepare_dataset(test_frame)
+            assignments = make_folds(dev)
+            for fold in range(5):
+                state = exp.read_json(run/'feature_states'/f'fold_{fold}_state.json')
+                expected = fit_features(dev,np.flatnonzero(assignments.fold.to_numpy()!=fold))
+                self.assertEqual(state,expected)
+            state = exp.read_json(run/'final_train_state.json')
+            self.assertEqual(state,fit_features(dev,np.arange(len(dev.metadata))))
+            final = exp.read_json(run/'fitted_models.json')
+            X = transform_features(test,np.arange(len(test.metadata)),state)
+            saved = pd.read_csv(run/'test_predictions.csv.gz', dtype={'audio_id':str,'speaker_id':str})
+            self.assertEqual(len(saved),len(final['models'])*len(test.metadata))
+            self.assertFalse(set(oof.speaker_id) & set(saved.speaker_id))
+            for entry in final['models']:
+                model, feature_config = entry['model'],entry['feature_config']
+                estimator = joblib.load(run/'models'/entry['filename'])
+                predictions = predict_wer(estimator,exp.model_inputs(X,state,model,feature_config))
+                actual = saved[(saved.model==model)&(saved.feature_config==feature_config)]
+                self.assertEqual(actual.audio_id.tolist(),test.metadata.audio_id.tolist())
+                np.testing.assert_allclose(predictions,actual.predicted_wer,atol=1e-12)
+            # Re-running must not overwrite completed results.
+            with self.assertRaises(FileExistsError):
+                exp.main(['smoke','--train',str(source),'--output-dir',str(run)])
+            # Reject a smoke run before opening a final test or training source.
+            for mode, flag in [('fit','--train'),('evaluate','--test')]:
+                with self.assertRaisesRegex(ValueError,'Smoke runs'):
+                    exp.main([mode,flag,str(root/'missing.csv'),'--run-dir',str(run)])
+            # Reject overlap before producing new evaluation outputs.
+            with self.assertRaisesRegex(ValueError,'overlap'):
+                exp.evaluate_final(dev,source,run,smoke=True)
+            # Reject modified frozen state before loading models or fitting anything.
+            state_path = run/'final_train_state.json'
+            state_path.write_text(state_path.read_text()+' ')
+            with patch.object(joblib,'load',side_effect=AssertionError('must not load')):
+                with self.assertRaisesRegex(ValueError,'hash mismatch'):
+                    exp.evaluate_final(test,source,run,smoke=True)
+
+
 if __name__ == "__main__":
     unittest.main()
