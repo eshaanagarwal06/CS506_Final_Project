@@ -553,5 +553,139 @@ class TestUnifiedExperiments(unittest.TestCase):
                     exp.evaluate_final(test,source,run,smoke=True)
 
 
+# ========== VISUALIZATION ==========
+
+import visualize as viz
+
+
+class TestVisualization(unittest.TestCase):
+    def fixture(self):
+        frame = pd.DataFrame({'audio_id':['a','b','c','d','e','f'],
+            'speaker_id':['1','1','2','2','3','3'],
+            'actual_wer':[0,.1,.25,.5,1,3], 'predicted_wer':[.1,.1,.2,.7,1.5,2.5],
+            'num_words':[1,5,10,20,40,41], 'fold':[0,0,1,1,2,2],
+            'model':'ridge', 'feature_config':'all', 'reference_text':'CAT',
+            'predicted_text':'DOG'})
+        frame['absolute_error'] = abs(frame.actual_wer-frame.predicted_wer)
+        return frame
+
+    def test_wer_summary_retains_extremes(self):
+        stats = viz.wer_summary([0,.1,1,3,100])
+        self.assertEqual(stats['max_wer'],100)
+        self.assertEqual(stats['above_one_clips'],2)
+        self.assertEqual(stats['zero_wer_clips'],1)
+        for bad in [[],[-1],[np.inf],[np.nan]]:
+            with self.assertRaises(ValueError):
+                viz.wer_summary(bad)
+
+    def test_strata_include_boundaries_and_extreme_values(self):
+        df = self.fixture()
+        wer = viz.bin_summary(df,'actual_wer',viz.WER_EDGES,viz.WER_LABELS)
+        length = viz.bin_summary(df,'num_words',viz.LENGTH_EDGES,viz.LENGTH_LABELS)
+        self.assertEqual(wer.n_clips.tolist(),[1,1,1,1,1,1])
+        self.assertEqual(length.n_clips.tolist(),[2,1,1,1,1])
+        self.assertAlmostEqual(wer.iloc[-1].mae,.5)
+        self.assertAlmostEqual(np.average(wer.mae,weights=wer.n_clips),df.absolute_error.mean())
+        empty = viz.bin_summary(df.iloc[:1],'actual_wer',viz.WER_EDGES,viz.WER_LABELS)
+        self.assertTrue(empty.mae.iloc[1:].isna().all())
+
+    def test_prediction_alignment_rejects_wrong_ids_values_or_folds(self):
+        df = self.fixture()
+        source = df[viz.IDS+['num_words','reference_text','predicted_text']].assign(wer=df.actual_wer)
+        assignments = df[viz.IDS+['fold']]
+        pred = df.drop(columns=['num_words','reference_text','predicted_text'])
+        result = viz.align_predictions(pred.iloc[::-1],source,assignments)
+        self.assertEqual(result.audio_id.tolist(),df.audio_id.tolist())
+        for bad in [pred.iloc[:-1],pred.assign(fold=4),pred.assign(actual_wer=99),
+                    pred.assign(predicted_wer=-1),pred.assign(absolute_error=99),
+                    pred.assign(speaker_id='wrong'),pd.concat([pred.iloc[:-1],pred.iloc[:1]])]:
+            with self.assertRaises(ValueError):
+                viz.align_predictions(bad,source,assignments)
+        with self.assertRaises(ValueError):
+            viz.align_predictions(pred,source)
+
+    def test_failure_examples_reproducible_and_extreme(self):
+        df = self.fixture()
+        a,b = viz.failure_cases(df),viz.failure_cases(df.iloc[::-1])
+        pd.testing.assert_frame_equal(a,b)
+        extreme = a[a.case_type=='observed_wer_above_one']
+        self.assertEqual(extreme.audio_id.tolist(),['f'])
+        self.assertEqual(extreme.actual_wer.iloc[0],3)
+        self.assertIn('typical_absolute_error',a.case_type.tolist())
+
+    def test_source_hash_and_smoke_subset(self):
+        df = self.fixture().rename(columns={'actual_wer':'wer'})
+        with TemporaryDirectory() as temp:
+            path = Path(temp)/'source.csv'
+            df.to_csv(path,index=False)
+            ids = df.iloc[:2][viz.IDS]
+            record = {'sha256':exp.sha256(path),'clips':2,'speakers':1}
+            subset = viz.source_rows(path,ids,record,True)
+            self.assertEqual(subset.audio_id.tolist(),['a','b'])
+            with self.assertRaises(ValueError):
+                viz.source_rows(path,ids,record,False)
+            with self.assertRaisesRegex(ValueError,'hash mismatch'):
+                viz.source_rows(path,ids,{**record,'sha256':'wrong'},True)
+
+    def test_streamed_prediction_pairs(self):
+        df = self.fixture().drop(columns=['num_words','reference_text','predicted_text'])
+        other = df.assign(model='median',feature_config='constant')
+        with TemporaryDirectory() as temp:
+            path = Path(temp)/'predictions.csv.gz'
+            pd.concat([df,other]).to_csv(path,index=False)
+            result = viz.prediction_groups(path,[('ridge','all')])
+            self.assertEqual(len(result[('ridge','all')]),len(df))
+            with self.assertRaises(ValueError):
+                viz.prediction_groups(path,[('missing','all')])
+
+    def test_missing_feature_states_do_not_refit(self):
+        data = prepare_dataset(TestFeatureEngineering().fixture())
+        assignments = make_folds(data)
+        with TemporaryDirectory() as temp:
+            report = viz.Report(Path(temp)/'report','Development',True)
+            with patch.object(viz,'transform_features',side_effect=AssertionError('unexpected transform')):
+                X = viz.exploratory_features(Path(temp),data,assignments,report)
+            pd.testing.assert_frame_equal(X,data.fixed)
+            self.assertIn('missing',report.notes[0])
+
+    def test_static_and_offline_interactive_artifacts(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)/'report'
+            report = viz.Report(root,'Development',True)
+            values = [0,.1,1,3,50]
+            viz.histogram(report,'wer',{'WER':np.log1p(values)},'WER','log1p',True)
+            report.html()
+            for name in ['wer.png','wer.svg','wer_bins.csv','dashboard.html','manifest.json']:
+                self.assertTrue((root/name).stat().st_size>0)
+            self.assertEqual(pd.read_csv(root/'wer_bins.csv')['count'].sum(),len(values))
+            page = (root/'dashboard.html').read_text()
+            self.assertIn('PRELIMINARY SMOKE',page)
+            self.assertIn('Plotly.newPlot',page)
+            self.assertNotIn('<script src=',page)
+            with self.assertRaises(FileExistsError):
+                viz.Report(root,'Development',True)
+
+    def test_development_only_does_not_open_evaluation(self):
+        data = prepare_dataset(TestFeatureEngineering().fixture())
+        assignments = make_folds(data)
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            assignments.to_csv(root/'fold_assignments.csv',index=False)
+            run = {'smoke':True,'folds':5,'training_data':{'sha256':'source'}}
+            selected = {'primary_family':'ridge','best_predictive_model':['ridge','all']}
+            for name in ['run_config.json','selected_models.json']:
+                (root/name).write_text('{}')
+            with patch.object(viz,'check_run',return_value=(run,selected,pd.DataFrame())), \
+                 patch.object(viz,'source_rows',return_value=TestFeatureEngineering().fixture()), \
+                 patch.object(viz,'analysis_stage') as stage, \
+                 patch.object(viz,'check_evaluation',side_effect=AssertionError('evaluation opened')):
+                viz.generate(root,root/'train.csv',root/'out')
+                self.assertEqual(stage.call_count,1)
+                self.assertEqual(stage.call_args.args[2],'cv')
+                self.assertFalse((root/'out'/'evaluation').exists())
+                with self.assertRaises(ValueError):
+                    viz.generate(root,root/'train.csv',root/'other',test=root/'test.csv')
+
+
 if __name__ == "__main__":
     unittest.main()

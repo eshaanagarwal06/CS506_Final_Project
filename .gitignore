@@ -41,3 +41,6 @@ results/experiments/**/test_predictions.csv.gz
 results/experiments/**/fold_assignments.csv
 results/experiments/**/final_train_ids.csv.gz
 results/experiments/**/final_train_state.json
+
+# Preliminary visualization outputs are never final research results
+results/visualizations/smoke*/

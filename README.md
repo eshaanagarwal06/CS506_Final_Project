@@ -1,10 +1,10 @@
 # Analyzing and Predicting Speech Recognition Errors Using Phonetic Patterns
 
-## Current pipeline — Phase 3
+## Current pipeline — Phase 4
 
 The current research question is whether phonetic features improve prediction of Whisper `base.en` clip-level WER beyond textual characteristics, lexical rarity and dictionary coverage. The November check-in material below is retained for historical context; its model scores, old split, paths and commands are **not** the final experimental protocol. `dev-other` is not used by the new experiments.
 
-The active modeling workflow is `src/collect_data.py` → `src/preprocess_data.py` → `src/features.py` → `src/experiments.py`. Visualization will be updated separately; the existing visualization code and November results remain historical. The new modeling script replaces `train_models.py`, `train_nn.py` and `feature_ablation.py`. The old `build_features.py` and its precomputed matrices are not used for modeling.
+The active workflow is `src/collect_data.py` → `src/preprocess_data.py` → `src/features.py` → `src/experiments.py` → `src/visualize.py`. The old modeling, feature-building and visualization scripts are retired. Historical commands and scores below are retained only as November check-in documentation; do not execute them.
 
 ### Verify the implementation (preliminary data only)
 
@@ -19,7 +19,25 @@ python src/experiments.py smoke \
     --output-dir results/experiments/smoke_v1
 ```
 
-Use the actual path of the existing processed preliminary dataset if it differs. The smoke mode selects complete, nonoverlapping speaker groups before fitting any feature statistics, runs all 210 development fits with reduced training budgets, freezes selections, refits selected models and evaluates on the reserved preliminary speakers. Smoke scores are not final research results. Each run requires a new output directory. The expected test inventory is 42 tests; completion of local verification must be checked in the terminal.
+Use the actual path of the existing processed preliminary dataset if it differs. The smoke mode selects complete, nonoverlapping speaker groups before fitting any feature statistics, runs all 210 development fits with reduced training budgets, freezes selections, refits selected models and evaluates on the reserved preliminary speakers. Smoke scores are not final research results. Each run requires a new output directory. Run the automated tests and check the actual terminal output.
+
+### Visualization and results analysis (read-only)
+
+Install the additional Plotly dependency (`python -m pip install plotly==6.5.2`). Generate figures from the existing smoke artifacts; **do not rerun training just for visualization**:
+
+```bash
+python src/visualize.py \
+    --run-dir results/experiments/smoke_v1 \
+    --train data/processed/train-other-500_base.en_processed.csv.gz \
+    --output-dir results/visualizations/smoke_v1 \
+    --include-evaluation
+```
+
+Open `results/visualizations/smoke_v1/index.html` in a browser. It links to two offline dashboards, each embedding its own Plotly JavaScript. Static PNG and SVG figures, CSV summary tables and manifests are saved alongside them. All smoke figures are explicitly marked preliminary. The source must match the dataset hash from the experiment run; smoke uses only its saved development and reserved holdout IDs. Use a fresh output directory for each invocation.
+
+Omit `--include-evaluation` for development-only results; the script does not open evaluation artifacts in this mode. After the final experiment is complete, explicitly provide `--include-evaluation --test data/processed/test-other_base.en_processed.csv.gz` and the appropriate final run/output directories. Test analysis never updates selection. No estimator is loaded or fitted; learned exploratory features are transformed using saved fold-specific states (fixed features only if states are unavailable). Large prediction tables are streamed and detailed diagnostics cover the prespecified control/full pair and best CV configuration. Exact histograms and density bins aggregate all observations; no random sampling or upper WER clipping is used. Feature boxes summarize quartiles and 5th/95th percentiles; full ranges are in CSV. Correlations are descriptive, not independent-clip significance tests. The paired group ablations, rather than estimator-specific importance scores, are used to assess predictive contribution.
+
+Optional missing feature states, fold scores, predictions and speaker metrics are documented in the dashboard; missing required manifests, summaries or comparisons stop execution. Keep the original data and full experiment artifacts locally. A dashboard contains public LibriSpeech transcript examples and speaker IDs; review generated content and file sizes before committing final outputs. Do not commit smoke outputs.
 
 ### Final execution — only after consistent data recollection
 
@@ -56,6 +74,8 @@ Each run writes `run_config.json`, fold assignments, fold-specific feature state
 ---
 
 ## November check-in archive (historical)
+
+The following is preserved historical material, not an executable workflow. Legacy correlation significance statements ignored speaker dependence and are not used in the final analysis.
 
 ## Description:
 
