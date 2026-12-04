@@ -1,0 +1,34 @@
+name: Pipeline checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MPLBACKEND: Agg
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install system dependency
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up CPU environment
+        run: make setup TORCH_SPEC=torch==2.10.0 TORCH_INDEX=https://download.pytorch.org/whl/cpu
+      - name: Verify environment and unit tests
+        run: make check
+      - name: Makefile default and final-run guard
+        run: |
+          make
+          if make final; then echo 'Final run guard failed'; exit 1; fi
+      - name: Synthetic end-to-end smoke test
+        run: make smoke SMOKE_ID=ci

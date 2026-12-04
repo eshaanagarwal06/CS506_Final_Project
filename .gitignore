@@ -46,3 +46,7 @@ results/experiments/**/final_train_state.json
 results/visualizations/smoke*/
 # Resumable collection checkpoints (including SQLite journal files)
 *.partial.sqlite3*
+
+# Phase 6 audits: final compact audits may be committed; smoke stays local.
+results/audits/smoke*/
+# Local environment snapshots and dataset files are already covered by data/raw/.

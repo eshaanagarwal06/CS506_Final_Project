@@ -10,7 +10,7 @@ import platform
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, ExitStack
 from importlib.metadata import version
 from itertools import islice
 from pathlib import Path
@@ -135,33 +135,39 @@ def collect_rows(dataset, transcribe, output_file, config, resume=False):
         if committed > expected:
             raise ValueError('Checkpoint exceeds expected size.')
         count = 0
-        stream = islice(dataset, limit) if limit is not None else dataset
-        for count, sample in enumerate(stream, 1):
-            if count > expected:
-                raise ValueError('Dataset contains more clips than expected.')
-            audio_id = str(sample['id'])
-            if any(sample.get(key) is None or not str(sample[key]).strip()
-                   for key in ('id', 'speaker_id', 'chapter_id', 'text')):
-                raise ValueError('Blank sample ID, speaker or reference.')
-            if count <= committed:
-                stored = db.execute('SELECT row FROM clips WHERE ordinal=?', (count,)).fetchone()
-                if stored is None:
-                    raise ValueError('Checkpoint has a missing ordinal.')
-                row = json.loads(stored[0])
-                if (str(row['audio_id']), str(row['speaker_id']), str(row['chapter_id']), row['reference_text']) != (
-                        audio_id, str(sample['speaker_id']), str(sample['chapter_id']), sample['text']):
-                    raise ValueError('Stream differs from committed prefix; cannot safely resume.')
-                continue
-            if db.execute('SELECT 1 FROM clips WHERE audio_id=?', (audio_id,)).fetchone():
-                raise ValueError(f'Duplicate audio ID: {audio_id}')
-            row = transcribe(sample)
-            if set(row) != set(RAW_COLUMNS) or str(row['audio_id']) != audio_id:
-                raise ValueError('Invalid collection output schema or ID.')
-            with db:
-                db.execute('INSERT INTO clips VALUES (?, ?, ?)',
-                           (count, audio_id, json.dumps(row, allow_nan=False)))
-            if count == 1 or count % 100 == 0 or count == expected:
-                print(f'Clip {count:,}/{expected:,} | WER: {row["wer"]:.2%}', flush=True)
+        # Close a partially consumed streaming iterator before publishing. This
+        # also releases it when inference is interrupted or raises an error.
+        with ExitStack() as cleanup:
+            iterator = iter(dataset)
+            if callable(getattr(iterator, 'close', None)):
+                cleanup.callback(iterator.close)
+            stream = islice(iterator, limit) if limit is not None else iterator
+            for count, sample in enumerate(stream, 1):
+                if count > expected:
+                    raise ValueError('Dataset contains more clips than expected.')
+                audio_id = str(sample['id'])
+                if any(sample.get(key) is None or not str(sample[key]).strip()
+                       for key in ('id', 'speaker_id', 'chapter_id', 'text')):
+                    raise ValueError('Blank sample ID, speaker or reference.')
+                if count <= committed:
+                    stored = db.execute('SELECT row FROM clips WHERE ordinal=?', (count,)).fetchone()
+                    if stored is None:
+                        raise ValueError('Checkpoint has a missing ordinal.')
+                    row = json.loads(stored[0])
+                    if (str(row['audio_id']), str(row['speaker_id']), str(row['chapter_id']), row['reference_text']) != (
+                            audio_id, str(sample['speaker_id']), str(sample['chapter_id']), sample['text']):
+                        raise ValueError('Stream differs from committed prefix; cannot safely resume.')
+                    continue
+                if db.execute('SELECT 1 FROM clips WHERE audio_id=?', (audio_id,)).fetchone():
+                    raise ValueError(f'Duplicate audio ID: {audio_id}')
+                row = transcribe(sample)
+                if set(row) != set(RAW_COLUMNS) or str(row['audio_id']) != audio_id:
+                    raise ValueError('Invalid collection output schema or ID.')
+                with db:
+                    db.execute('INSERT INTO clips VALUES (?, ?, ?)',
+                               (count, audio_id, json.dumps(row, allow_nan=False)))
+                if count == 1 or count % 100 == 0 or count == expected:
+                    print(f'Clip {count:,}/{expected:,} | WER: {row["wer"]:.2%}', flush=True)
         if count != expected or count < committed:
             raise ValueError(f'Incomplete dataset: {count:,}/{expected:,} clips. Checkpoint retained.')
         # Stream the committed rows into a temporary CSV (no full data frame).

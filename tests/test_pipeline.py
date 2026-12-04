@@ -762,6 +762,31 @@ class TestFinalCollection(unittest.TestCase):
                 self.assertFalse(output.exists())
                 self.assertFalse(collection.metadata_path(output).exists())
 
+    def test_stream_iterator_closed_on_limit_and_interrupt(self):
+        for interrupt in (False, True):
+            with TemporaryDirectory() as tmp:
+                closed = []
+                def stream():
+                    try:
+                        yield from self.samples()
+                    finally:
+                        closed.append(True)
+                def transcribe(sample):
+                    if interrupt:
+                        raise KeyboardInterrupt()
+                    return self.row(sample)
+                output = Path(tmp)/'sample.csv'
+                config = {'expected_clips': 1, 'limit': 1}
+                if interrupt:
+                    with self.assertRaises(KeyboardInterrupt):
+                        collection.collect_rows(stream(), transcribe, output, config)
+                    self.assertFalse(output.exists())
+                    self.assertTrue(Path(str(output)+'.partial.sqlite3').exists())
+                else:
+                    collection.collect_rows(stream(), transcribe, output, config)
+                    self.assertTrue(output.exists())
+                self.assertEqual(closed, [True])
+
     def test_limited_collection(self):
         with TemporaryDirectory() as tmp:
             output = Path(tmp)/'sample.csv'
