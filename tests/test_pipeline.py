@@ -145,5 +145,95 @@ class TestPreprocessing(unittest.TestCase):
             )
 
 
+from features import prepare_dataset, make_folds, fit_features, transform_features, feature_columns
+import numpy as np
+
+
+class TestFeatureEngineering(unittest.TestCase):
+    def fixture(self):
+        # Six speakers; two clips from speaker 1. Last clip has unique words.
+        return pd.DataFrame({
+            'audio_id': ['a','b','c','d','e','f','g'],
+            'speaker_id': ['1','1','2','3','4','5','6'],
+            'reference_text': ['CAT CAT','STREET','A','DOG','CAT','A','ZEBRA'],
+            'word_phonemes': ['K AE T | K AE T','S T R IY T','AH','D AO G','K AE T','AH','Z IY B R AH'],
+            'g2p_words': ['cat, cat','','','','','',''],
+            'unresolved_words': ['']*7,
+            'wer': [0,0.5,0,0,1,0,2],
+            'predicted_text': ['ignored']*7,
+        })
+
+    def test_text_and_phonetic_features(self):
+        data = prepare_dataset(self.fixture())
+        row = data.fixed.iloc[0]
+        self.assertEqual(row.num_words, 2)
+        self.assertEqual(row.lexical_diversity, 0.5)
+        self.assertEqual(row.g2p_word_ratio, 1)
+        self.assertEqual(row.phonemes_per_word, 3)
+        self.assertAlmostEqual(row.vowel_ratio, 1/3)
+        self.assertEqual(data.fixed.iloc[1].max_cluster_length, 3)
+        self.assertEqual(data.bigrams[0], {'K_AE': 2, 'AE_T': 2})
+        self.assertEqual(data.fixed.iloc[2].bigram_entropy, 0)
+
+    def test_grouped_folds_reproducible(self):
+        df = self.fixture()
+        a = make_folds(prepare_dataset(df))
+        b = make_folds(prepare_dataset(df.sample(frac=1, random_state=1)))
+        pd.testing.assert_frame_equal(a, b)
+        self.assertEqual(a.fold.nunique(), 5)
+        self.assertEqual(a.groupby('speaker_id').fold.nunique().max(), 1)
+        self.assertEqual(len(a), len(df))
+
+    def test_fit_excludes_validation_tokens(self):
+        data = prepare_dataset(self.fixture())
+        state = fit_features(data, np.arange(6))
+        self.assertNotIn('zebra', state['word_counts'])
+        self.assertNotIn('Z_IY', state['bigram_counts'])
+        self.assertNotIn('Z_IY', state['top_bigrams'])
+        train = transform_features(data, np.arange(6), state)
+        val = transform_features(data, [6], state)
+        self.assertEqual(train.columns.tolist(), val.columns.tolist())
+        self.assertEqual(val.iloc[0].rare_word_ratio, 1)
+        self.assertTrue(np.isfinite(val.to_numpy()).all())
+        self.assertEqual(val.iloc[0].mean_word_surprisal, np.log2(state['word_total'] + len(state['word_counts']) + 1))
+        self.assertEqual(state['top_bigrams'][:2], ['AE_T','K_AE'])
+
+    def test_target_and_prediction_do_not_affect_features(self):
+        df = self.fixture()
+        a = prepare_dataset(df)
+        df['wer'] = 33
+        df['predicted_text'] = 'different prediction'
+        b = prepare_dataset(df)
+        sa, sb = fit_features(a, [0,1,2,3,4,5]), fit_features(b, [0,1,2,3,4,5])
+        self.assertEqual(sa, sb)
+        pd.testing.assert_frame_equal(transform_features(a, [6], sa), transform_features(b, [6], sb))
+        for columns in feature_columns(sa).values():
+            self.assertFalse(set(columns) & {'wer','speaker_id','audio_id','predicted_text'})
+
+    def test_reject_misaligned_or_unresolved_pronunciation(self):
+        df = self.fixture()
+        df.loc[0, 'word_phonemes'] = 'K AE T'
+        with self.assertRaises(ValueError):
+            prepare_dataset(df)
+        df = self.fixture()
+        df.loc[0, 'unresolved_words'] = 'cat'
+        with self.assertRaises(ValueError):
+            prepare_dataset(df)
+
+    def test_no_bigram_clip_is_finite(self):
+        data = prepare_dataset(self.fixture())
+        state = fit_features(data, [0,1,3,4,6])
+        row = transform_features(data, [2], state).iloc[0]
+        self.assertEqual(row.mean_bigram_surprisal, 0)
+        self.assertTrue(np.isfinite(row.to_numpy()).all())
+        self.assertTrue((row[[c for c in row.index if c.startswith('bi_')]] == 0).all())
+
+    def test_invalid_fit_indices(self):
+        data = prepare_dataset(self.fixture())
+        for indices in [[], [-1], [0,0], [100]]:
+            with self.assertRaises(ValueError):
+                fit_features(data, indices)
+
+
 if __name__ == "__main__":
     unittest.main()
