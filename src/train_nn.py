@@ -1,8 +1,8 @@
 """Train the neural-network (MLP) WER regressor independently.
 
-Run from anywhere:
-    python train_nn.py
-    python train_nn.py --cv-folds 3  # quicker exploratory comparison
+Run from the repository root:
+    python src/train_nn.py
+    python src/train_nn.py --cv-folds 3  # quicker exploratory comparison
 
 This is a feed-forward neural network implemented by scikit-learn's
 MLPRegressor. It does NOT run in train_models.py. Both scripts must use the
@@ -31,11 +31,16 @@ from sklearn.preprocessing import StandardScaler
 RANDOM_STATE = 42
 TEST_SIZE = 0.20
 DEFAULT_CV_FOLDS = 5
-ROOT = Path(__file__).resolve().parent
-RESULTS_DIR = ROOT / "data"
+ROOT = Path(__file__).resolve().parent.parent
+
+DATA_DIR = ROOT / "data" / "features"
+RESULTS_DIR = ROOT / "results"
+METRICS_DIR = RESULTS_DIR / "metrics"
+FIGURES_DIR = RESULTS_DIR / "figures"
+
 DATA_CANDIDATES = (
-    RESULTS_DIR / "train-other-500_base.en_features.csv.gz",
-    RESULTS_DIR / "train-other-500_base.en_features.csv",
+    DATA_DIR / "train-other-500_base.en_features.csv.gz",
+    DATA_DIR / "train-other-500_base.en_features.csv",
 )
 SCALAR_FEATURES = {
     "num_words", "avg_word_length", "num_phonemes", "phonemes_per_word",
@@ -145,8 +150,10 @@ def main():
         "RMSE": -scores["test_rmse"].mean(),
         "R2": scores["test_r2"].mean(),
     }])
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    cv_file = RESULTS_DIR / "nn_cv_scores.csv"
+    METRICS_DIR.mkdir(parents=True, exist_ok=True)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+
+    cv_file = METRICS_DIR / "nn_cv_scores.csv"
     cv_df.to_csv(cv_file, index=False)
     print("\nNeural network cross-validation results:")
     print(cv_df.to_string(index=False))
@@ -163,7 +170,7 @@ def main():
         "Baseline": evaluate(y_test, baseline_predictions),
     }).T
     test_df.index.name = "Model"
-    test_file = RESULTS_DIR / "nn_test_scores.csv"
+    test_file = METRICS_DIR / "nn_test_scores.csv"
     test_df.to_csv(test_file)
     print("\nHeld-out test:")
     print(test_df.to_string())
@@ -187,7 +194,7 @@ def main():
     )
     ax.legend(loc="upper left")
     fig.tight_layout()
-    plot_file = RESULTS_DIR / "nn_model_performance.svg"
+    plot_file = FIGURES_DIR / "nn_model_performance.svg"
     fig.savefig(plot_file, bbox_inches="tight")
     plt.close(fig)
     print(f"\nSaved: {cv_file}, {test_file}, {plot_file}")

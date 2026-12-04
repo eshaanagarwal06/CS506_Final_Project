@@ -1,8 +1,8 @@
 """Train classical WER regressors on LibriSpeech train-other-500 features.
 
-Run from anywhere:
-    python train_models.py
-    python train_models.py --cv-folds 3  # quicker exploratory comparison
+Run from the repository root:
+    python src/train_models.py
+    python src/train_models.py --cv-folds 3  # quicker exploratory comparison
 
 The neural network is intentionally in train_nn.py so two people can work
 independently. Both scripts use the same data, random seed, speaker-grouped
@@ -32,11 +32,16 @@ from sklearn.preprocessing import StandardScaler
 RANDOM_STATE = 42
 TEST_SIZE = 0.20
 DEFAULT_CV_FOLDS = 5
-ROOT = Path(__file__).resolve().parent
-RESULTS_DIR = ROOT / "data"
+ROOT = Path(__file__).resolve().parent.parent
+
+DATA_DIR = ROOT / "data" / "features"
+RESULTS_DIR = ROOT / "results"
+METRICS_DIR = RESULTS_DIR / "metrics"
+FIGURES_DIR = RESULTS_DIR / "figures"
+
 DATA_CANDIDATES = (
-    RESULTS_DIR / "train-other-500_base.en_features.csv.gz",
-    RESULTS_DIR / "train-other-500_base.en_features.csv",
+    DATA_DIR / "train-other-500_base.en_features.csv.gz",
+    DATA_DIR / "train-other-500_base.en_features.csv",
 )
 
 # Use only reference-text/phonetic features built by build_features.py.
@@ -202,8 +207,9 @@ def main():
         })
 
     cv_df = pd.DataFrame(rows).sort_values("MAE").reset_index(drop=True)
-    RESULTS_DIR.mkdir(exist_ok=True, parents=True)
-    cv_file = RESULTS_DIR / "classical_cv_scores.csv"
+    METRICS_DIR.mkdir(exist_ok=True, parents=True)
+    FIGURES_DIR.mkdir(exist_ok=True, parents=True)
+    cv_file = METRICS_DIR / "classical_cv_scores.csv"
     cv_df.to_csv(cv_file, index=False)
     print("\nClassical model cross-validation results:")
     print(cv_df.to_string(index=False))
@@ -218,12 +224,12 @@ def main():
         "Baseline": evaluate(y_test, baseline_predictions),
     }).T
     test_df.index.name = "Model"
-    test_file = RESULTS_DIR / "classical_test_scores.csv"
+    test_file = METRICS_DIR / "classical_test_scores.csv"
     test_df.to_csv(test_file)
     print(f"\nHeld-out test: best classical model = {best_name}")
     print(test_df.to_string())
 
-    plot_file = RESULTS_DIR / "classical_model_performance.svg"
+    plot_file = FIGURES_DIR / "classical_model_performance.svg"
     plot_results(cv_df, y_test, predictions, baseline_predictions,
                  best_name, test_df, plot_file, args.cv_folds)
     print(f"\nSaved: {cv_file}, {test_file}, {plot_file}")

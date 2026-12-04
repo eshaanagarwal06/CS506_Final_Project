@@ -1,5 +1,33 @@
+# Python virtual environments
 .venv/
+venv/
+
+# Python cache files
 __pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Operating system files
+.DS_Store
+
+# Environment variables and credentials
+.env
+
+# Generated datasets
+data/raw/
+data/processed/
+data/features/
+
+# Temporary data collection files
 *.partial.csv
-*_processed.csv.gz
-data/train-other-500_base.en_features.csv
+
+# Model checkpoints
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.ckpt
+
+# Temporary files and logs
+*.tmp
+*.log
