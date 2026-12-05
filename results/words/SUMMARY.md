@@ -3,11 +3,11 @@
 ## Main findings
 
 - Frequency is the dominant factor: the rate falls from 35.6% for words rarer than Zipf 3 to 2.7% for words at Zipf 6 or above.
-- Raw error rates are higher in the top neighbour band than the bottom one in 5 of 5 frequency bands, but with frequency, letters, dictionary status, function-word status and position controlled the logit gives: neighbour count OR 1.02 (0.99 to 1.04, interval includes 1); more frequent neighbours OR 1.13 (1.12 to 1.15, interval excludes 1); having a homophone OR 1.29 (1.23 to 1.35, interval excludes 1).
+- Raw error rates are higher in the top neighbour band than the bottom one in 5 of 5 frequency bands, but with frequency, letters, dictionary status, stop-word status and position controlled the logit gives: neighbour count OR 1.02 (0.99 to 1.04, interval includes 1); more frequent neighbours OR 1.13 (1.12 to 1.15, interval excludes 1); having a homophone OR 1.29 (1.23 to 1.35, interval excludes 1).
 - Prediction, boosting, speaker-grouped folds: confusability features lower held-out log-loss by 2.6% (gain 0.0043, CI 0.0041 to 0.0044); sound identity adds a further 1.1% (CI 0.0017 to 0.0019); sound identity beyond phone count (L+P -> L+S) 2.0%.
 - Prediction, boosting, word-type-grouped folds, unseen words: confusability features lower held-out log-loss by 1.3% (gain 0.0022, CI 0.0007 to 0.0038); sound identity adds a further 0.2% (CI -0.0010 to 0.0016); sound identity beyond phone count (L+P -> L+S) 0.7%.
-- Consonant substitutions keep manner 42% of the time (chance 23%) and place 43% (chance 29%); voicing is kept no more than chance, and 25% differ in voicing alone (chance 6%).
-- Many of the highest-error words are spelling or transcription conventions (for example mamma/mama, katy/katie, 'em/them), which count as errors but are not acoustic mistakes; treat the per-word top lists with that in mind.
+- Consonant substitutions keep manner 42% of the time (chance 23%) and place 43% (chance 29%); voicing is kept 48% (chance 48%), and 25% differ in voicing alone (chance 6%).
+- Some of the highest-error words may be spelling or transcription conventions rather than acoustic mistakes; check top30_error_words.csv and top30_same_sound_substitutions.csv before reading them as hard words.
 
 ## Scope
 
@@ -30,7 +30,7 @@
 - Logit odds ratio, having a homophone: 1.290 (95% CI 1.230 to 1.354).
 - Logit odds ratio, number of homophones (per 1 SD of log(1+homophones)): 0.953 (95% CI 0.930 to 0.977).
 - Logit odds ratio, pronunciation variants (per 1 SD): 1.176 (95% CI 1.161 to 1.191).
-- Logit fitted on 1,000,000 sampled words with frequency, length, dictionary status, function-word status and position controlled; intervals are cluster-robust by speaker. Neighbour count and length are strongly related, so see the robustness model in logit_robust_odds_ratios.csv, which adds phones and syllables.
+- Logit fitted on 1,000,000 sampled words with frequency, length, dictionary status, stop-word status and position controlled; intervals are cluster-robust by speaker. Neighbour count and length are strongly related, so see the robustness model in logit_robust_odds_ratios.csv, which adds phones and syllables.
 - Robustness model odds ratios: log_density 0.980 (0.955 to 1.006); log_more_frequent_neighbours 1.109 (1.091 to 1.127); homophone_flag 1.349 (1.285 to 1.416).
 
 ## Prediction (5-fold CV, pooled out-of-fold)
@@ -98,4 +98,4 @@ Two groupings: folds grouped by speaker (validation speakers unseen, words seen)
 
 - Command: `python src/word_errors.py --train C:/Users/sushm/Desktop/Code/ds-proj-final-project/data/raw/legacy/train-other-500_base.en_results.csv --output-dir results/words --derived-dir data/derived --n-jobs 4`
 - Run time: 19.6 minutes (wall clock) for the speaker-grouped analysis.
-- The word-type-grouped CV was added in a second run with `--reuse-table --reuse-models`: 16.4 minutes.
+- Word-type-grouped CV: 16.4 minutes (added in a second run with `--reuse-table --reuse-models`).

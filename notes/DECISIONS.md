@@ -77,3 +77,12 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Parent: D1. Kind: presentation. Status: adopted.
 - Why: graders read the README first. It now leads with the four answers and one summary figure (src/report_figures.py: all clip predictors on the same test clips, speaker-bootstrap intervals), then data, methods, results per question, limitations and reproduction. Eshaan's runbook moved to docs/RUNBOOK.md unchanged; the November report to docs/NOVEMBER_CHECKIN.md.
 - Rejected: keeping the runbook at the top of the README (the CS506 report needs results first); a separate PDF report (duplicates the README).
+
+## D13. Match the confidence definition between training and test (review round 1, M1)
+- Parent: D4, D10. Kind: data fix. Status: adopted.
+- Problem: the legacy training transcripts store avg_logprob as the duration-weighted mean of Whisper's segments (October tool transcribe_selection.py, 01fbd7d; all 3,000 clips shared with the October confidence study match it to the last digit). The new collector took a plain mean over segments, so Q3 trained on one definition and tested on another.
+- Fix: collect_data.average_logprob now uses the legacy definition (unit-tested) and the manifest records it. test-other was re-transcribed with all three models (about 35 GPU minutes). Transcripts, WER and all error counts came out identical; avg_logprob changed only for clips with several segments (3.3% tiny.en, 2.6% base.en, 1.6% small.en). Q1, Q2 and the Q4 error comparisons do not use avg_logprob and are unchanged.
+- Effect on Q3: every test MAE moved by at most 0.0001; triage 50.0% to 50.3%. Conclusions unchanged. Added the planned comparison reference_text vs confidence_only: 0.0098 (95% CI 0.0032 to 0.0171, p = 0.006).
+- Also corrected: README said the new collector "fixes" the sampler seed; both runs seed per clip, with different formulas (legacy 506 + SHA-256 of the id; new SHA-256 of "42:id"). That matters only on clips where Whisper falls back to sampling.
+- Rejected: matching the legacy seed formula too (would change transcripts on fallback clips and force re-scoring the frozen Q1 test for no expected gain); disclosing without re-transcribing (the GPU fix took 35 minutes).
+- Who: reviewer found it; Claude verified and fixed. Branch: fix/confidence-weighting. Evidence: data/release/*.metadata.json (confidence field), results/estimation/.

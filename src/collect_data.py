@@ -37,6 +37,24 @@ RAW_COLUMNS = ['audio_id', 'speaker_id', 'chapter_id', 'reference_text',
                'substitutions', 'deletions', 'insertions']
 SEED = 42
 NORMALIZATION = 'whisper_english_with_joined_letter_hyphens_v1'
+CONFIDENCE = 'duration-weighted segment avg_logprob'
+
+
+def average_logprob(segments):
+    """Clip confidence: Whisper's segment avg_logprob weighted by segment duration.
+
+    Same definition as the October tool that produced the legacy train-other-500
+    transcripts (transcribe_selection.py, commit 01fbd7d), so train and test agree.
+    No speech segments means no score (None), rather than perfect confidence.
+    """
+    weighted = duration = 0.0
+    for segment in segments:
+        start, end, value = (float(segment[key]) for key in ('start', 'end', 'avg_logprob'))
+        if not all(math.isfinite(x) for x in (start, end, value)) or start < 0 or end < start or value > 0:
+            raise ValueError('Invalid Whisper confidence segment.')
+        weighted += (end - start) * value
+        duration += end - start
+    return weighted / duration if duration else None
 
 
 def inference_settings(fp16):
@@ -243,7 +261,7 @@ def collect_data(dataset_name, model_name, limit, output_file, device='auto',
               'dataset': dataset_name, 'dataset_config': config_name, 'split': split,
               'model': model_name, 'limit': limit,
               'expected_clips': limit if limit is not None else EXPECTED_CLIPS[dataset_name],
-              'device': device, 'inference': settings, 'seed': SEED,
+              'device': device, 'inference': settings, 'seed': SEED, 'confidence': CONFIDENCE,
               'normalization': NORMALIZATION, 'collector_sha256': sha256(Path(__file__)),
               'python': platform.python_version(),
               'versions': {name: version(name) for name in
@@ -272,12 +290,10 @@ def collect_data(dataset_name, model_name, limit, output_file, device='auto',
         elapsed = time.perf_counter() - start
         prediction = result['text']
         details = error_details(sample['text'], prediction, normalizer)
-        logprobs = [s['avg_logprob'] for s in result['segments']
-                    if 'avg_logprob' in s and math.isfinite(s['avg_logprob'])]
         return {'audio_id': str(sample['id']), 'speaker_id': str(sample['speaker_id']),
                 'chapter_id': str(sample['chapter_id']), 'reference_text': sample['text'],
                 'predicted_text': prediction, **details,
-                'avg_logprob': sum(logprobs)/len(logprobs) if logprobs else None,
+                'avg_logprob': average_logprob(result['segments']),
                 'audio_seconds': len(audio)/rate, 'processing_seconds': elapsed}
 
     return collect_rows(dataset, transcribe, output_file, config, resume)

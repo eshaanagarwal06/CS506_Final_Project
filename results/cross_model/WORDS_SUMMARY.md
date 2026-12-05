@@ -14,7 +14,7 @@ Error rate for rare words (Zipf below 3) against common words (Zipf 6 and above)
 
 ## Which word properties matter (logit, L+C specification)
 
-Same specification as the train-other-500 study: frequency, letters, dictionary status, function word, position, plus neighbours, more frequent neighbours, homophones and pronunciation variants. Standard errors are clustered by speaker, and there are only 33 speakers, so the intervals are rough.
+Same specification as the train-other-500 study: frequency, letters, dictionary status, stop word, position, plus neighbours, more frequent neighbours, homophones and pronunciation variants. Standard errors are clustered by speaker, and there are only 33 speakers, so the intervals are rough.
 
 - word frequency (Zipf): tiny.en 0.33 (0.29 to 0.38); base.en 0.31 (0.26 to 0.36); small.en 0.30 (0.26 to 0.35).
 - letters: tiny.en 0.63 (0.58 to 0.69); base.en 0.59 (0.52 to 0.67); small.en 0.55 (0.48 to 0.64).
@@ -44,5 +44,5 @@ Several of these are spelling or naming conventions rather than acoustic mistake
 
 ## Run
 
-- Command: `python src/word_cross_model.py --release-dir C:/Users/sushm/Desktop/Code/ds-proj-final-project/data/release --output-dir results/cross_model --figures-dir results/figures --n-jobs 2`
+- Command: `python src/word_cross_model.py --release-dir data/release --output-dir results/cross_model --figures-dir results/figures --n-jobs 2`
 - Run time: 0.2 minutes.

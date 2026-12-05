@@ -223,7 +223,7 @@ def write_summary(path, c):
               f"{m} {100 * (lowb.loc[m].errors / lowb.loc[m].n):.1f}% vs {100 * (highb.loc[m].errors / highb.loc[m].n):.1f}%"
               for m in MODELS) + '. The full table by band is in error_by_frequency_by_model.csv.', '',
           '## Which word properties matter (logit, L+C specification)', '',
-          'Same specification as the train-other-500 study: frequency, letters, dictionary status, function word, position, '
+          'Same specification as the train-other-500 study: frequency, letters, dictionary status, stop word, position, '
           'plus neighbours, more frequent neighbours, homophones and pronunciation variants. Standard errors are clustered by '
           f"speaker, and there are only {c['n_spk']} speakers, so the intervals are rough.", '']
     for term in ['zipf', 'letters', 'log_density', 'log_more_frequent_neighbours', 'homophone_flag', 'n_variants']:

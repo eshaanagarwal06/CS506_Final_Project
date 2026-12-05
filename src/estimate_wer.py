@@ -43,7 +43,8 @@ PRIMARY = ('hist_gradient_boosting', 'hypothesis_all')
 CONFIG_ORDER = ['median_constant', 'mean_constant', 'reference_text', 'confidence_only',
                 'hypothesis_text', 'hypothesis_all', 'upper_bound']
 COMPARISONS = [('median_constant', 'hypothesis_all'), ('reference_text', 'hypothesis_all'),
-               ('confidence_only', 'hypothesis_all'), ('hypothesis_all', 'upper_bound')]
+               ('reference_text', 'confidence_only'), ('confidence_only', 'hypothesis_all'),
+               ('hypothesis_all', 'upper_bound')]
 OKABE = {'blue': '#0072B2', 'orange': '#E69F00', 'green': '#009E73', 'sky': '#56B4E9',
          'vermillion': '#D55E00', 'purple': '#CC79A7', 'grey': '#7f7f7f'}
 
@@ -415,7 +416,8 @@ def compare(metadata, preds, label, folds=None, n_perm=10000):
 def save_figure(fig, name, fig_dir):
     fig_dir.mkdir(parents=True, exist_ok=True)
     for ext in ('png', 'svg'):
-        fig.savefig(fig_dir / f'estimate_{name}.{ext}', dpi=160, bbox_inches='tight')
+        fig.savefig(fig_dir / f'estimate_{name}.{ext}', dpi=160, bbox_inches='tight',
+                    metadata={'Date': None} if ext == 'svg' else None)
     import matplotlib.pyplot as plt
     plt.close(fig)
 
@@ -558,8 +560,9 @@ def write_summary(path, ctx):
         tm = t[t.config == 'median_constant'].iloc[0]
         L += [f'## Independent test (test-other, base.en, {int(th.n_clips):,} clips, {int(th.n_speakers)} speakers)', '',
               'Models fitted once on all training clips; the choice (HGB hypothesis_all) was fixed in advance. '
-              'The test file was transcribed with the newer collector (per-clip sampler seed), so small '
-              'differences in avg_logprob behaviour from the legacy training run are possible.', '',
+              'The test file was transcribed with the newer collector. Model, precision, decoding and the '
+              'duration-weighted avg_logprob definition match the legacy training run; the per-clip seed '
+              'formula differs, which matters only for clips where Whisper falls back to sampling.', '',
               md_table(t[t.model.isin(['median', 'mean', MODELS[0]])],
                        ['config', 'mae', 'mae_ci_low', 'mae_ci_high', 'rmse', 'r2', 'pearson',
                         'spearman', 'speaker_macro_mae']), '',
@@ -623,7 +626,8 @@ def main(argv=None):
         oof, fold0 = run_cv(data, hyp, folds)
         meta = data.metadata
         cv = summarise(meta, oof, 'cv')
-        cv_comp = compare(meta, oof, 'cv', folds=folds.fold.to_numpy())
+        # No p-values in CV: fold models share training data (same rule as experiments.py).
+        cv_comp = compare(meta, oof, 'cv', folds=folds.fold.to_numpy(), n_perm=0)
         cv.to_csv(out / 'cv_summary.csv', index=False)
         cv_comp.to_csv(out / 'cv_comparisons.csv', index=False)
 
@@ -667,7 +671,8 @@ def main(argv=None):
             pred_table['actual_wer'] = ty
             for config in CONFIG_ORDER:
                 pred_table[config] = lookup(preds, MODELS[0], config)
-            pred_table.to_csv(out / 'test_predictions.csv.gz', index=False, float_format='%.6g')
+            pred_table.to_csv(out / 'test_predictions.csv.gz', index=False, float_format='%.6g',
+                              compression={'method': 'gzip', 'mtime': 0})
             test.to_csv(out / 'test_metrics.csv', index=False)
             test_comp.to_csv(out / 'test_comparisons.csv', index=False)
             tp.to_csv(out / 'test_practical.csv', index=False)

@@ -10,11 +10,11 @@ CS506 final project. We study the errors of OpenAI's Whisper speech recognizer o
 
 **Sentences (Q1).** The sounds in a sentence do not help predict its error rate once you know its length, how rare its words are, and how many of its words are missing from a pronunciation dictionary. On an independent test set of 33 new speakers, adding 68 phonetic features changed the average prediction error by 0.006 percentage points, which is pure noise. Length, word rarity and dictionary coverage beat a constant guess by 13%.
 
-**Words (Q2).** Errors happen word by word, and word frequency dominates: rare words are misrecognised 13 times as often as common ones. Sound does matter in one specific way. Words that sound like a more common word, words with a homophone, and words with several pronunciations are riskier, and this holds even for words the model never saw in training. Which sounds a word contains adds nothing detectable. When Whisper swaps one consonant for another, it usually keeps the manner and place of articulation, and a quarter of swaps change only the voicing, as in "p" for "b".
+**Words (Q2).** Errors happen word by word, and word frequency dominates: rare words are misrecognised 13 times as often as common ones. Sound does matter in one specific way. Words that sound like a more common word, words with a homophone, and words with several pronunciations are riskier, and our error-prediction model still finds this when it is tested on words it never saw in training. Which sounds a word contains adds nothing detectable. When Whisper swaps one consonant for another, the replacement shares the manner or place of articulation far more often than chance, and a quarter of swaps change only the voicing, as in "p" for "b".
 
-**Prediction without the answer key (Q3).** Whisper's own confidence and the clip length predict a clip's error rate better than anything computed from the correct transcript. Flagging the 10% of clips with the highest predicted error catches the true worst clips half the time, five times better than chance. This works in deployment, where no correct transcript exists.
+**Prediction without the answer key (Q3).** Whisper's own confidence and the clip length predict a clip's error rate better than the features we computed from the correct transcript (length, word rarity, dictionary coverage and the sound features). Of the 10% of clips with the highest predicted error, about half are truly among the worst 10%, five times better than chance. New audio needs no correct transcript, only a labelled set to train on, so this can rank clips for human checking in practice.
 
-**Model sizes (Q4).** Bigger Whisper models make fewer errors on the same clips (tiny.en 14.5%, base.en 10.7%, small.en 7.3% WER), but they struggle on the same clips and the same words. The word-level patterns from Q2 have nearly the same size for all three models.
+**Model sizes (Q4).** Bigger Whisper models make fewer errors on the same clips (corpus WER on test-other: tiny.en 14.5%, base.en 10.7%, small.en 7.3%), but they struggle on the same clips and the same words. The effects of word frequency, more-common sound-alikes and pronunciation variants from Q2 have nearly the same size for all three models.
 
 ## The four questions
 
@@ -41,15 +41,15 @@ All transcripts ship in [`data/release/`](data/release/README.md), so every numb
 
 ## Methods
 
-**Q1, sentences.** Each clip gets 76 features computed from its correct transcript only, never from Whisper's output. They cover text length and word rarity (7 features), the share of words missing from the pronunciation dictionary ("coverage"), and 68 phonetic features: the share of each sound, the 20 most common sound pairs, sound diversity, consonant clusters and syllables per word. Word-rarity and sound-pair statistics are learned inside each training fold, so nothing leaks from validation speakers. Four model families (ridge regression, random forest, gradient boosting and a small neural network) are trained on nine feature sets, plus four "leave one group out" sets, with five-fold cross-validation grouped by speaker. Grouping by speaker means a model is always scored on voices it never trained on.
+**Q1, sentences.** Each clip gets 76 features computed from its correct transcript only, never from Whisper's output. They cover text length and word rarity (7 features), the share of words missing from the pronunciation dictionary ("coverage"), and 68 phonetic features: the share of each sound, the 20 most common sound pairs, sound diversity, consonant clusters and syllables per word. Word-rarity and sound-pair statistics are learned inside each training fold, so nothing leaks from validation speakers. Four model families (ridge regression, random forest, gradient boosting and a small neural network) are trained on nine feature sets with five-fold cross-validation grouped by speaker, and the best family also on four "leave one group out" sets. Grouping by speaker means a model is always scored on voices it never trained on.
 
 The primary comparison was fixed before looking at the test set: text plus coverage against text plus coverage plus phonetics, within the model family that does best on both. That pair was fitted once on all training clips and scored once on test-other. The main score is the mean absolute error (MAE) of the predicted WER. The honest baseline is always guessing the training median, because the median is the constant with the lowest MAE. Intervals come from resampling whole speakers (the bootstrap), and the test comparison also uses a paired sign-flip test.
 
-**Q2, words.** Each reference word is aligned with Whisper's output and marked correct, substituted or deleted. That gives 4.8 million words of 61,379 different types. Each word is described by its frequency in general English (from the wordfreq package, on the Zipf scale where 3 means once per million words and 6 means once per thousand), its length, whether the dictionary knows it, whether it is a function word such as "the" or "in", and its position. Three sound-based measures describe how confusable it is: how many dictionary words differ from it by one sound ("neighbours"), how many of those neighbours are more common than it, and whether it has a homophone. We also count its pronunciation variants.
+**Q2, words.** Each reference word is aligned with Whisper's output and marked correct, substituted or deleted. That gives 4.8 million words of 61,379 different types. Each word is described by its frequency in general English (from the wordfreq package, on the Zipf scale where 3 means once per million words and 6 means once per thousand), its length, whether the dictionary knows it, whether it is a stop word (a very common word such as "the" or "in", from scikit-learn's stop-word list), and its position. Three sound-based measures describe how confusable it is: how many dictionary words differ from it by one sound ("neighbours"), how many of those neighbours are more common than it, and whether it has a homophone. We also count its pronunciation variants.
 
 A logistic regression with standard errors clustered by speaker gives interpretable effects. Gradient boosting compares feature groups by how well they predict errors on held-out data (log-loss). That comparison is run twice: once holding out speakers, and once holding out whole word types, so the model cannot simply memorise each word's error rate. Finally, substituted word pairs are aligned sound by sound, and the consonant swaps are compared with what random swaps would produce.
 
-**Q3, without the reference.** The same clip-level prediction as Q1, but using only what exists in deployment: Whisper's transcript (its length, word rarity, repetition and similar), its confidence (the average log-probability it gives its own words), and the audio length. These are compared with the reference-text features from Q1 on the same folds and the same test clips.
+**Q3, without the reference.** The same clip-level prediction as Q1, but using only what exists in deployment: Whisper's transcript (its length, word rarity, repetition and similar), its confidence, and the audio length. The confidence score (`avg_logprob`) is the average log-probability of Whisper's output tokens within each segment, averaged over segments weighted by their duration, defined the same way for training and test. These are compared with the reference-text features from Q1 on the same folds and the same test clips.
 
 **Q4, model sizes.** Error rates, paired error reductions, clip-level and word-level agreement, and the Q2 logistic model, for tiny.en, base.en and small.en on the same 2,939 test clips. We also check whether predictors trained on base.en transfer to the other sizes.
 
@@ -59,7 +59,7 @@ A logistic regression with standard errors clustered by speaker gives interpreta
 
 Gradient boosting was the best model family. In cross-validation on 148,688 clips it reached an MAE of 0.0552 with text and coverage, against 0.0608 for guessing the median. Adding the phonetic features changed that by 0.00002 (95% interval -0.00011 to 0.00015). On their own, the phonetic features did worse than the constant guess (0.0616). Weaker model families gained under 1% from them; the best one gained nothing.
 
-The independent test confirmed this. The primary comparison changed MAE by 0.00006 (95% interval -0.0017 to 0.0019, sign-flip p = 0.95). Text features beat the median by 10.0%, and coverage added another 3.8%. The figure at the top shows these bars. Their intervals are wide and overlap because every predictor finds the same speakers hard; the paired tests on identical clips are what separate them.
+The independent test confirmed this. The primary comparison changed MAE by 0.00006 (95% interval -0.0017 to 0.0019, sign-flip p = 0.95). Text features beat the median by 10.0%; adding coverage brought that to 13.4%. The figure at the top shows these bars. On this harder test set the training mean (MAE 0.118) is a slightly tougher constant than the median (0.121), so every "better than the median" percentage on the test set would be about two points lower against the mean. Their intervals are wide and overlap because every predictor finds the same speakers hard; the paired tests on identical clips are what separate them.
 
 Full tables: [`results/experiments/study_v1/`](results/experiments/study_v1/). Diagnostic figures: [`results/visualizations/study_v1/`](results/visualizations/study_v1/).
 
@@ -67,23 +67,23 @@ Full tables: [`results/experiments/study_v1/`](results/experiments/study_v1/). D
 
 ![Word error rate by frequency](results/figures/words_error_vs_frequency.png)
 
-Base.en misrecognises 5.5% of words. The commonest words (Zipf 6 and above) are wrong 2.7% of the time and words rarer than one in a million 35.6% of the time. Words missing from the frequency list altogether, mostly names, are wrong 81% of the time.
+On the training split, base.en misrecognises 5.5% of words (counting substitutions and deletions). The commonest words (Zipf 6 and above) are wrong 2.7% of the time and words rarer than one in a million 35.6% of the time. Words missing from the frequency list altogether, mostly names, are wrong 81% of the time.
 
 ![What raises the odds of a word error](results/figures/words_odds_ratios.png)
 
 With frequency, length, dictionary status, function-word status and position held fixed, three sound-based properties raise the odds of an error:
 
-- each standard deviation more of more-common sound-alike words: 13% higher odds (interval 12% to 15%);
-- having a homophone: 29% higher odds (23% to 35%);
-- each standard deviation more of pronunciation variants: 18% higher odds (16% to 19%).
+- more sound-alike words that are more common than the word itself: 13% higher odds per standard deviation of log(1 + count) (interval 12% to 15%);
+- having one homophone: about 22% higher odds, combining the model's "has a homophone" and "number of homophones" terms;
+- more pronunciation variants: 18% higher odds per standard deviation (16% to 19%).
 
 The plain number of sound-alike neighbours has no effect once these are included (odds ratio 1.02, interval 0.99 to 1.04). So a crowded sound neighbourhood is not the problem; having a more common competitor is. This matches what Goldwater, Jurafsky and Manning (2010) found for older recognizers.
 
-The prediction test makes the same point. Holding out whole word types, the confusability measures improve log-loss by 1.3% (interval excludes zero). The identity of the sounds in a word adds only 0.2% beyond that (interval includes zero). When speakers rather than words are held out, sound identity seemed to add 1.1%, but that gain vanishes when the model meets unseen words. It was memorising individual words, not learning anything general about sounds.
+The prediction test makes the same point. Holding out whole word types, the confusability measures improve gradient boosting's log-loss by 1.3% (interval excludes zero); in the simpler logistic model the gain is 0.3% and its interval includes zero. The identity of the sounds in a word adds only 0.2% beyond that (interval includes zero). When speakers rather than words are held out, sound identity seemed to add 1.1%, but that gain vanishes when the model meets unseen words. It was memorising individual words, not learning anything general about sounds.
 
 ![Consonant substitutions compared with chance](results/figures/words_similarity_vs_chance.png)
 
-When Whisper replaces one consonant with another, the replacement shares the manner of articulation 42% of the time (23% by chance) and the place 43% of the time (29% by chance). A quarter of consonant swaps differ only in voicing, against 6% by chance. About 9% of word substitutions sound identical to the correct word, such as knight and night, too and to, or mamma and mama. These count as errors although Whisper heard the sounds correctly.
+When Whisper replaces one consonant with another, the replacement shares the manner of articulation 42% of the time (23% by chance) and the place 43% of the time (29% by chance). A quarter of consonant swaps differ only in voicing, against 6% by chance. About 9% of word substitutions sound identical to the correct word, such as knight and night, too and to, or mamma and mama. These count as errors even though, judging by dictionary pronunciations, the sounds were right.
 
 Full tables and more figures: [`results/words/SUMMARY.md`](results/words/SUMMARY.md).
 
@@ -95,15 +95,15 @@ On test-other the predictors scored as follows (MAE, lower is better):
 |---|---|---|
 | Guess the training median | 0.121 | |
 | Correct-transcript features (length, rarity, coverage) | 0.104 | 13% |
-| Whisper's confidence and clip length only | 0.094 | 22% |
+| Whisper's confidence and clip length only | 0.095 | 22% |
 | Whisper's output, confidence and clip length | 0.091 | 24% |
 | Both together | 0.079 | 34% |
 
-The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Almost all of its advantage comes from the confidence score and the clip length; Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.92 across the 33 speakers), though for single clips the fit is modest (correlation 0.61). Because test-other is harder than the training data, all models underestimate its average error (predicted 10.9%, actual 13.4%).
+The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Almost all of its advantage comes from the confidence score and the clip length: those two alone beat the reference-text features by 0.010 (95% interval 0.003 to 0.017, p = 0.006), while Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.92 across the 33 speakers), though for single clips the fit is modest (correlation 0.61). All models underestimate test-other's average error (predicted 10.9%, actual 13.4%), most likely because test-other is harder than the training data.
 
 ![Flagging the worst clips](results/figures/estimate_triage_precision.png)
 
-The practical use is triage. If we flag the 10% of clips with the highest predicted error for human checking, half of the flagged clips are truly among the worst 10%. The reference-text predictor manages 37%, and random flagging 10%.
+The practical use is triage. If we flag the 10% of clips with the highest predicted error for human checking, about half of the flagged clips (50%) are truly among the worst 10%. The reference-text predictor manages 37%, and random flagging 10%.
 
 Details: [`results/estimation/SUMMARY.md`](results/estimation/SUMMARY.md).
 
@@ -117,7 +117,7 @@ On the same clips, base.en makes 26% fewer errors than tiny.en, with every one o
 
 The same clips stay hard. Clip error rates rank similarly across sizes (Spearman correlation 0.74 between tiny.en and base.en, 0.69 between base.en and small.en), and speaker rankings agree even more closely (0.89 to 0.93). Between 49% and 62% of one model's worst 10% of clips are also in another model's worst 10%, against 10% by chance. At the word level, when base.en gets a word wrong, small.en gets it wrong 57% of the time, against 6.4% for words in general.
 
-The word-level effects from Q2 have the same size for all three models. The odds ratio for frequency is 0.33, 0.31 and 0.30, and for more-common sound-alikes 1.17, 1.16 and 1.15. The confidence-based estimator from Q3, trained on base.en, also works for the other sizes: it beats the constant guess on tiny.en (MAE 0.110 against 0.159) and on small.en (0.076 against 0.090). The reference-text predictor transfers less well and does no better than the constant on small.en.
+The word-level effects from Q2 have nearly the same size for all three models. The odds ratio for frequency, per standard deviation of Zipf frequency (about a 27-fold change in how common a word is), is 0.33, 0.31 and 0.30, and for more-common sound-alikes 1.17, 1.16 and 1.15. The homophone effect is too uncertain on the 33-speaker test set to compare. The confidence-based estimator from Q3, trained on base.en, also works for the other sizes: it beats the constant guess on tiny.en (MAE 0.110 against 0.159) and on small.en (0.076 against 0.090). The reference-text predictor transfers less well and does no better than the constant on small.en.
 
 Details: [`results/cross_model/`](results/cross_model/), including [`WORDS_SUMMARY.md`](results/cross_model/WORDS_SUMMARY.md).
 
@@ -128,7 +128,8 @@ Details: [`results/cross_model/`](results/cross_model/), including [`WORDS_SUMMA
 - **Small test set.** Test-other has only 33 speakers, so test intervals are wide.
 - **Text, not audio.** All phonetic features describe the words the speaker was meant to say, looked up in a dictionary. They do not measure what the speaker actually said or how the recording sounds. A study with acoustic features might find more.
 - **Spelling counts as error.** WER treats "mamma" against "mama" or "Katy" against "Katie" as mistakes, and these are a noticeable share of the highest-error words.
-- **Two collection runs.** The training transcripts come from the team's earlier collection, made with the same model, precision and decoding as the new test transcripts. The new collector also fixes the random seed Whisper uses when it retries difficult clips, and the old run has no collection manifest. We judged a 15-hour re-collection not worth the risk to the deadline ([decision D4](notes/DECISIONS.md)).
+- **Two collection runs.** The training transcripts come from the team's November run with the October transcription tool; the test transcripts come from the new collector. Both use the same model, full precision, decoding settings and confidence definition. They seed Whisper's random sampler with different per-clip formulas, which matters only on clips where Whisper retries at a higher temperature. The old run has no collection manifest. We judged a 15-hour re-collection of the training set not worth the risk to the deadline ([decisions D4 and D13](notes/DECISIONS.md)).
+- **Word-type intervals.** In the word-type-grouped test, intervals resample word types but not speakers, so they are a little too narrow. The lower end of the confusability gain is close to zero.
 - **Association, not cause.** The word-level effects are associations. Neighbour counts and word length are strongly related, which is why we report the gradient-boosting checks alongside the logistic model.
 
 ## How to reproduce
@@ -136,14 +137,14 @@ Details: [`results/cross_model/`](results/cross_model/), including [`WORDS_SUMMA
 Python 3.12, from the repository root:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m venv .venv && source .venv/bin/activate   # Windows Git Bash: source .venv/Scripts/activate
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 make test          # 104 unit tests, under a minute
 make reproduce     # every reported result from data/release, CPU only, about 1.5 hours
 ```
 
-`make reproduce` writes fresh copies of the results over the committed ones, so `git status` afterwards shows any difference. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`, and `make summary-figure` redraws the top figure from committed predictions in seconds. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## What is where
 

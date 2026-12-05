@@ -17,7 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 SEED = 42
 BOOTSTRAPS = 5000
-GREY, BLUE, ORANGE, GREEN, PURPLE = '#8C8C8C', '#176B87', '#B85C38', '#477A59', '#7957A8'
+GREY, BLUE, ORANGE, GREEN, LIGHT_GREEN, PURPLE = '#8C8C8C', '#176B87', '#B85C38', '#477A59', '#8DB596', '#7957A8'
 
 # (label, source, column or (model, feature_config), colour)
 BARS = [
@@ -25,7 +25,8 @@ BARS = [
     ('Correct transcript: length and word rarity', 'q1', ('hist_gradient_boosting', 'text'), BLUE),
     ('  + share of words missing from the dictionary', 'q1', ('hist_gradient_boosting', 'text_coverage'), BLUE),
     ('  + phonetic features (sounds, sound pairs, clusters)', 'q1', ('hist_gradient_boosting', 'all'), ORANGE),
-    ("Whisper's own output, confidence and clip length (no reference)", 'q3', 'hypothesis_all', GREEN),
+    ("Whisper's confidence and clip length only (no reference)", 'q3', 'confidence_only', LIGHT_GREEN),
+    ("Whisper's output text, confidence and clip length (no reference)", 'q3', 'hypothesis_all', GREEN),
     ("Whisper's output plus the correct-transcript features", 'q3', 'upper_bound', PURPLE),
 ]
 
@@ -65,7 +66,7 @@ def speaker_mae_intervals(predictions, actual, speakers, n_boot=BOOTSTRAPS, seed
 
 
 def plot(table, path):
-    fig, ax = plt.subplots(figsize=(10, 4.6))
+    fig, ax = plt.subplots(figsize=(10, 5.2))
     y = np.arange(len(table))[::-1]
     colours = [c for *_, c in BARS]
     ax.barh(y, table.mae, color=colours, height=0.62)
