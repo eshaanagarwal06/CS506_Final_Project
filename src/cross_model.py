@@ -59,7 +59,7 @@ def speaker_bootstrap(errors, words, speakers, n_boot=BOOTSTRAPS, seed=SEED):
 def worst_set(wer, share=0.10):
     """Top `share` of clips by WER; ties broken by audio_id so the set is deterministic."""
     ranked = wer.reset_index().sort_values(['wer', 'audio_id'], ascending=[False, True])
-    return set(ranked.audio_id.iloc[:int(round(share * len(wer)))])
+    return set(ranked.audio_id.iloc[:max(1, int(round(share * len(wer))))])
 
 
 def error_summary(frames):
