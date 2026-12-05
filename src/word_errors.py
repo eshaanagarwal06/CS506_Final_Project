@@ -519,16 +519,19 @@ def fig_density(dens, fig_dir):
     fig, ax = plt.subplots(figsize=(7.5, 4.3))
     bands = list(dict.fromkeys(dens.freq_band))
     labels = list(dict.fromkeys(dens.density_band))
+    plotted = 0
     for i, band in enumerate(bands):
         sub = dens[dens.freq_band == band].set_index('density_band').reindex(labels).dropna(subset=['rate'])
         sub = sub[sub.n >= 500]
+        plotted += len(sub)
         xs = [labels.index(v) for v in sub.index]
         ax.errorbar(xs, sub.rate * 100, yerr=[(sub.rate - sub.ci_low) * 100,
                                               (sub.ci_high - sub.rate) * 100],
                     fmt='o-', capsize=2, color=OKABE[i % len(OKABE)], label=f'frequency {band}')
     ax.set_xticks(range(len(labels)))
     ax.set_xticklabels(labels)
-    ax.set_yscale('log')
+    if plotted:  # small runs may have no cell of 500 words; a log axis cannot be empty
+        ax.set_yscale('log')
     ax.set_xlabel('phonetic neighbours (other words one sound away)')
     ax.set_ylabel('words misrecognised (%)')
     rising = 0
@@ -540,7 +543,8 @@ def fig_density(dens, fig_dir):
             rising += int(sub.iloc[-1].rate > sub.iloc[0].rate)
     ax.set_title('At fixed frequency, words with more neighbours are missed more often' if total and rising == total
                  else f'Neighbour count and errors at fixed frequency: rises in {rising} of {total} bands')
-    ax.legend(frameon=False, fontsize=8, title='Zipf band', title_fontsize=8)
+    if plotted:
+        ax.legend(frameon=False, fontsize=8, title='Zipf band', title_fontsize=8)
     _save(fig, 'words_density_within_frequency', fig_dir)
 
 
@@ -963,7 +967,7 @@ def descriptives(words, out_dir, fig_dir):
     w['word'] = w['word'].astype(str)
     w['hyp_word'] = w['hyp_word'].astype(str)
     ct = pd.crosstab(w['word'], w['status'])
-    base = pd.DataFrame({'n': ct.sum(1), 'substitutions': ct['substitution'], 'deletions': ct['deletion']})
+    base = pd.DataFrame({'n': ct.sum(1), 'substitutions': ct.get('substitution', 0), 'deletions': ct.get('deletion', 0)})
     base['errors'] = base.substitutions + base.deletions
     base['rate'] = base.errors / base.n
     base['ci_low'], base['ci_high'] = wilson(base.errors, base.n)
