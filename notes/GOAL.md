@@ -13,7 +13,7 @@ Turn the CS506 project into a coherent study with an answer worth reporting, by 
 
 ## Status (2026-12-05)
 
-All four questions have results (D8 to D11) and the README is written as the report (D12). Remaining: a fresh review, fixes, and the team's presentation video link.
+Done. All four questions have results (D8 to D11, revised by D13 and D14), the README is the report (D12), two review rounds are addressed (notes/reviews/), and `make reproduce` was verified end to end (D15). Remaining for the team: the presentation video link, and deciding what to push.
 
 ## Done means
 

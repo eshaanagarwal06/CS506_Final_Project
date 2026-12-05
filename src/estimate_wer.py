@@ -19,6 +19,8 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+import matplotlib as _mpl
+_mpl.rcParams['svg.hashsalt'] = 'cs506'  # stable SVG element ids, so reruns give identical files
 import pandas as pd
 from scipy.stats import pearsonr, spearmanr
 from threadpoolctl import threadpool_limits

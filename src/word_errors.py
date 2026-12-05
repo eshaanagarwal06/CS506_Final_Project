@@ -25,6 +25,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
+import matplotlib as _mpl
+_mpl.rcParams['svg.hashsalt'] = 'cs506'  # stable SVG element ids, so reruns give identical files
 import pandas as pd
 
 SRC = Path(__file__).resolve().parent
@@ -600,7 +602,7 @@ def fig_model_deltas(deltas, fig_dir):
 
 def fig_forest(odds, fig_dir):
     plt = _style()
-    odds = odds[odds.term != 'const'].iloc[::-1]
+    odds = odds[~odds.term.isin(['const', 'one_homophone_combined'])].iloc[::-1]
     fig, ax = plt.subplots(figsize=(7.5, 0.35 * len(odds) + 1.5))
     y = np.arange(len(odds))
     colors = [OKABE[3] if t in CONFUSABILITY_TERMS else OKABE[0] for t in odds.term]
@@ -616,9 +618,9 @@ def fig_forest(odds, fig_dir):
     ax.set_yticks(y)
     ax.set_yticklabels(odds.label)
     ax.set_xlabel('Odds of a word error, relative (below 1 = safer, above 1 = riskier).\n'
-                  'Per 1 standard deviation, or flag vs no flag; 95% intervals clustered by speaker.')
+                  'Per 1 standard deviation, or flag vs no flag; 95% intervals clustered by speaker and by word.')
     ax.set_title('Word frequency matters most. Among sound-based measures, having more common\n'
-                 'sound-alike words, a homophone or several pronunciations raises the risk',
+                 'sound-alike words or several pronunciations raises the risk',
                  fontsize=10, loc='left')
     ax.text(0.99, 0.02, 'orange = sound-based confusability measures', transform=ax.transAxes, ha='right',
             color=OKABE[3], fontsize=8)
@@ -775,7 +777,7 @@ def evaluate_models(oof, y, speakers):
                      'auc': float(roc_auc_score(y, p)), 'brier': float(brier_score_loss(y, p)),
                      'base_rate_log_loss': base_loss, 'n_words': len(y), 'error_rate': base})
     metrics = pd.DataFrame(rows)
-    comparisons = [('L', 'L+C'), ('L', 'L+S'), ('L+C', 'L+C+S'), ('L+P', 'L+S')]
+    comparisons = [('L', 'L+C'), ('L', 'L+S'), ('L+C', 'L+C+S'), ('L+S', 'L+C+S'), ('L+P', 'L+S')]
     drows = []
     for model in sorted({m for m, _ in oof}):
         for a, b in comparisons:
@@ -789,7 +791,13 @@ def evaluate_models(oof, y, speakers):
 
 # ----------------------------------------------------------------- 5. interpretable model
 
-def fit_logit(X, y, speakers, terms, standardize):
+def fit_logit(X, y, speakers, terms, standardize, word_types=None):
+    """Logit with standard errors clustered by speaker, or by speaker and word type (two-way)
+    when word_types is given. Word properties are fixed per word type and each type repeats
+    many times, so speaker-only clustering understates their uncertainty.
+
+    If both homophone terms are present, adds a row 'one_homophone_combined': the odds ratio
+    for a word with exactly one homophone against none (flag plus count term, delta method)."""
     import statsmodels.api as sm
     Z = X[terms].astype(np.float64).copy()
     scale = {}
@@ -797,7 +805,8 @@ def fit_logit(X, y, speakers, terms, standardize):
         scale[t] = (Z[t].mean(), Z[t].std())
         Z[t] = (Z[t] - scale[t][0]) / scale[t][1]
     model = sm.Logit(y, sm.add_constant(Z.to_numpy()))
-    res = model.fit(disp=0, maxiter=100, cov_type='cluster', cov_kwds={'groups': speakers})
+    groups = np.asarray(speakers) if word_types is None else np.column_stack([speakers, word_types])
+    res = model.fit(disp=0, maxiter=100, cov_type='cluster', cov_kwds={'groups': groups})
     names = ['const'] + terms
     ci = np.asarray(res.conf_int())
     rows = []
@@ -808,6 +817,18 @@ def fit_logit(X, y, speakers, terms, standardize):
                      'coef': res.params[i], 'odds_ratio': float(np.exp(res.params[i])),
                      'ci_low': float(np.exp(ci[i, 0])), 'ci_high': float(np.exp(ci[i, 1])),
                      'p_value': float(res.pvalues[i])})
+    if 'homophone_flag' in terms and 'log_homophones' in terms:
+        from scipy.stats import norm
+        c = np.zeros(len(names))
+        c[names.index('homophone_flag')] = 1.0
+        k = names.index('log_homophones')
+        c[k] = np.log(2) / scale['log_homophones'][1] if 'log_homophones' in scale else np.log(2)
+        est = float(c @ np.asarray(res.params))
+        se = float(np.sqrt(c @ np.asarray(res.cov_params()) @ c))
+        rows.append({'term': 'one_homophone_combined', 'label': 'one homophone (flag and count combined)',
+                     'unit': 'one vs none', 'sd': np.nan, 'coef': est, 'odds_ratio': float(np.exp(est)),
+                     'ci_low': float(np.exp(est - 1.96 * se)), 'ci_high': float(np.exp(est + 1.96 * se)),
+                     'p_value': float(2 * norm.sf(abs(est / se)))})
     return pd.DataFrame(rows), int(len(y))
 
 
@@ -1032,7 +1053,7 @@ def findings(ctx):
             total += 1
             rising += int(sub.iloc[-1].rate > sub.iloc[0].rate)
     out.append(f'- Raw error rates are higher in the top neighbour band than the bottom one in {rising} of {total} frequency bands, '
-               'but with frequency, letters, dictionary status, function-word status and position controlled the logit gives: '
+               'but with frequency, letters, dictionary status, stop-word status and position controlled the logit gives: '
                + '; '.join(parts) + '.')
     for g, name in (('speaker', 'speaker-grouped folds'), ('word_type', 'word-type-grouped folds, unseen words')):
         if (('boosting', 'L -> L+C') not in deltas.index) or g not in set(ctx['deltas'].grouping):
@@ -1040,10 +1061,13 @@ def findings(ctx):
         dg = ctx['deltas'][ctx['deltas'].grouping == g].set_index(['model', 'comparison'])
         c, sd = dg.loc[('boosting', 'L -> L+C')], dg.loc[('boosting', 'L+C -> L+C+S')]
         ls = dg.loc[('boosting', 'L+P -> L+S (extra)')]
+        cs = dg.loc[('boosting', 'L+S -> L+C+S')] if ('boosting', 'L+S -> L+C+S') in dg.index else None
         out.append(f"- Prediction, boosting, {name}: confusability features lower held-out log-loss by "
                    f"{100 * c.relative_to_control:.1f}% (gain {c.delta_log_loss:.4f}, CI {c.ci_low:.4f} to {c.ci_high:.4f}); "
                    f"sound identity adds a further {100 * sd.relative_to_control:.1f}% (CI {sd.ci_low:.4f} to {sd.ci_high:.4f}); "
-                   f"sound identity beyond phone count (L+P -> L+S) {100 * ls.relative_to_control:.1f}%.")
+                   f"sound identity beyond phone count (L+P -> L+S) {100 * ls.relative_to_control:.1f}%"
+                   + (f"; confusability beyond sound identity (L+S -> L+C+S) {100 * cs.relative_to_control:.1f}% "
+                      f"(CI {cs.ci_low:.4f} to {cs.ci_high:.4f})" if cs is not None else '') + '.')
     sim = ctx['sim'].set_index('property')
     out.append(f"- Consonant substitutions keep manner {100 * sim.loc['keep_manner'].observed:.0f}% of the time "
                f"(chance {100 * sim.loc['keep_manner'].chance:.0f}%) and place {100 * sim.loc['keep_place'].observed:.0f}% "
@@ -1110,7 +1134,7 @@ def write_summary(path, ctx):
         row = lo_or.loc[term]
         lines.append(f"- Logit odds ratio, {text}: {row.odds_ratio:.3f} (95% CI {row.ci_low:.3f} to {row.ci_high:.3f}).")
     lines.append(f"- Logit fitted on {ctx['logit_n']:,} sampled words with frequency, length, dictionary status, "
-                 'function-word status and position controlled; intervals are cluster-robust by speaker. '
+                 'stop-word status and position controlled; intervals are cluster-robust by speaker and word type (two-way). '
                  'Neighbour count and length are strongly related, so see the robustness model in '
                  'logit_robust_odds_ratios.csv, which adds phones and syllables.')
     rob = ctx['odds_robust'].set_index('term')
@@ -1176,7 +1200,7 @@ def write_summary(path, ctx):
               '(first pronunciation, stress removed); out-of-dictionary words use g2p pronunciations against the same lexicon. '
               'Neighbour counts of rare names are therefore noisy.',
               '- Intervals: speaker-cluster bootstrap (1,000 resamples) for rates, model deltas and consonant-similarity shares; '
-              'Wilson intervals for the per-word tables; cluster-robust standard errors for the logit.',
+              'Wilson intervals for the per-word tables; two-way (speaker and word type) cluster-robust standard errors for the logit.',
               '- Read-aloud audiobook speech only; one model (base.en). Associations are not causes: neighbour count and word '
               'length are strongly related, and frequency is linear in the logit, so some nonlinearity can leak into the '
               'confusability terms. The boosting comparison guards against that.',
@@ -1287,6 +1311,7 @@ def main(argv=None):
     X = design_frame(wd)
     y = wd['error'].to_numpy(dtype=np.float64)
     spk_all = pd.Categorical(wd['speaker_id']).codes.astype(np.int64)
+    type_all = pd.Categorical(wd['word']).codes.astype(np.int64)
 
     say('interpretable logit ...')
     rng = np.random.default_rng(SEED)
@@ -1294,10 +1319,11 @@ def main(argv=None):
     std_terms = ['zipf', 'letters', 'rel_position', 'log_n_words', 'log_density',
                  'log_more_frequent_neighbours', 'log_homophones', 'n_variants']
     terms = L_FEATURES + C_FEATURES
-    odds, n_logit = fit_logit(X.iloc[take], y[take], spk_all[take], terms, std_terms)
+    odds, n_logit = fit_logit(X.iloc[take], y[take], spk_all[take], terms, std_terms, type_all[take])
     odds.to_csv(out_dir / 'logit_odds_ratios.csv', index=False)
     rterms = terms + ['n_phones', 'n_syllables']
-    odds_r, _ = fit_logit(X.iloc[take], y[take], spk_all[take], rterms, std_terms + ['n_phones', 'n_syllables'])
+    odds_r, _ = fit_logit(X.iloc[take], y[take], spk_all[take], rterms, std_terms + ['n_phones', 'n_syllables'],
+                          type_all[take])
     odds_r.to_csv(out_dir / 'logit_robust_odds_ratios.csv', index=False)
     fig_forest(odds, fig_dir)
     ctx.update(odds=odds, odds_robust=odds_r, logit_n=n_logit)

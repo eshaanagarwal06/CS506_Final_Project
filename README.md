@@ -10,7 +10,7 @@ CS506 final project. We study the errors of OpenAI's Whisper speech recognizer o
 
 **Sentences (Q1).** The sounds in a sentence do not help predict its error rate once you know its length, how rare its words are, and how many of its words are missing from a pronunciation dictionary. On an independent test set of 33 new speakers, adding 68 phonetic features changed the average prediction error by 0.006 percentage points, which is pure noise. Length, word rarity and dictionary coverage beat a constant guess by 13%.
 
-**Words (Q2).** Errors happen word by word, and word frequency dominates: rare words are misrecognised 13 times as often as common ones. Sound does matter in one specific way. Words that sound like a more common word, words with a homophone, and words with several pronunciations are riskier, and our error-prediction model still finds this when it is tested on words it never saw in training. Which sounds a word contains adds nothing detectable. When Whisper swaps one consonant for another, the replacement shares the manner or place of articulation far more often than chance, and a quarter of swaps change only the voicing, as in "p" for "b".
+**Words (Q2).** Errors happen word by word, and word frequency dominates: rare words are misrecognised 13 times as often as common ones. Sound adds a little on top of that. Words that sound like a more common word and words with several pronunciations are riskier. When our error-prediction model is tested on words it never saw in training, sound-based information still helps by about 1%, but these confusability measures and the plain list of sounds in a word carry the same information, so the data cannot say which of the two is the real cause. When Whisper swaps one consonant for another, the replacement shares the manner or place of articulation far more often than chance, and a quarter of swaps change only the voicing, as in "p" for "b".
 
 **Prediction without the answer key (Q3).** Whisper's own confidence and the clip length predict a clip's error rate better than the features we computed from the correct transcript (length, word rarity, dictionary coverage and the sound features). Of the 10% of clips with the highest predicted error, about half are truly among the worst 10%, five times better than chance. New audio needs no correct transcript, only a labelled set to train on, so this can rank clips for human checking in practice.
 
@@ -47,7 +47,7 @@ The primary comparison was fixed before looking at the test set: text plus cover
 
 **Q2, words.** Each reference word is aligned with Whisper's output and marked correct, substituted or deleted. That gives 4.8 million words of 61,379 different types. Each word is described by its frequency in general English (from the wordfreq package, on the Zipf scale where 3 means once per million words and 6 means once per thousand), its length, whether the dictionary knows it, whether it is a stop word (a very common word such as "the" or "in", from scikit-learn's stop-word list), and its position. Three sound-based measures describe how confusable it is: how many dictionary words differ from it by one sound ("neighbours"), how many of those neighbours are more common than it, and whether it has a homophone. We also count its pronunciation variants.
 
-A logistic regression with standard errors clustered by speaker gives interpretable effects. Gradient boosting compares feature groups by how well they predict errors on held-out data (log-loss). That comparison is run twice: once holding out speakers, and once holding out whole word types, so the model cannot simply memorise each word's error rate. Finally, substituted word pairs are aligned sound by sound, and the consonant swaps are compared with what random swaps would produce.
+A logistic regression with standard errors clustered by both speaker and word gives interpretable effects. Gradient boosting compares feature groups by how well they predict errors on held-out data (log-loss). That comparison is run twice: once holding out speakers, and once holding out whole word types, so the model cannot simply memorise each word's error rate. Finally, substituted word pairs are aligned sound by sound, and the consonant swaps are compared with what random swaps would produce.
 
 **Q3, without the reference.** The same clip-level prediction as Q1, but using only what exists in deployment: Whisper's transcript (its length, word rarity, repetition and similar), its confidence, and the audio length. The confidence score (`avg_logprob`) is the average log-probability of Whisper's output tokens within each segment, averaged over segments weighted by their duration, defined the same way for training and test. These are compared with the reference-text features from Q1 on the same folds and the same test clips.
 
@@ -63,7 +63,7 @@ The independent test confirmed this. The primary comparison changed MAE by 0.000
 
 Full tables: [`results/experiments/study_v1/`](results/experiments/study_v1/). Diagnostic figures: [`results/visualizations/study_v1/`](results/visualizations/study_v1/).
 
-### Q2: errors follow word frequency and confusability, not sound content
+### Q2: errors follow word frequency first, and sound a little
 
 ![Word error rate by frequency](results/figures/words_error_vs_frequency.png)
 
@@ -71,15 +71,16 @@ On the training split, base.en misrecognises 5.5% of words (counting substitutio
 
 ![What raises the odds of a word error](results/figures/words_odds_ratios.png)
 
-With frequency, length, dictionary status, function-word status and position held fixed, three sound-based properties raise the odds of an error:
+With frequency, length, dictionary status, stop-word status and position held fixed, two sound-based properties clearly raise the odds of an error:
 
-- more sound-alike words that are more common than the word itself: 13% higher odds per standard deviation of log(1 + count) (interval 12% to 15%);
-- having one homophone: about 22% higher odds, combining the model's "has a homophone" and "number of homophones" terms;
-- more pronunciation variants: 18% higher odds per standard deviation (16% to 19%).
+- more sound-alike words that are more common than the word itself: 13% higher odds per standard deviation of log(1 + count) (interval 5% to 23%);
+- more pronunciation variants: 18% higher odds per standard deviation (8% to 28%).
 
-The plain number of sound-alike neighbours has no effect once these are included (odds ratio 1.02, interval 0.99 to 1.04). So a crowded sound neighbourhood is not the problem; having a more common competitor is. This matches what Goldwater, Jurafsky and Manning (2010) found for older recognizers.
+Having one homophone points the same way (about 22% higher odds) but its interval just reaches no effect (1.00 to 1.50), so it is not established. The intervals allow for both the speaker and the word: every word's properties repeat across all its occurrences, so clustering by speaker alone would make them look more certain than they are.
 
-The prediction test makes the same point. Holding out whole word types, the confusability measures improve gradient boosting's log-loss by 1.3% (interval excludes zero); in the simpler logistic model the gain is 0.3% and its interval includes zero. The identity of the sounds in a word adds only 0.2% beyond that (interval includes zero). When speakers rather than words are held out, sound identity seemed to add 1.1%, but that gain vanishes when the model meets unseen words. It was memorising individual words, not learning anything general about sounds.
+The plain number of sound-alike neighbours shows no effect once these are included (odds ratio 1.02, interval 0.87 to 1.19). So a crowded sound neighbourhood is not the problem; having a more common competitor is. Goldwater, Jurafsky and Manning (2010) asked the same kind of question for older recognizers.
+
+The prediction test shows how much sound adds and where its limits are. Holding out whole word types, so the model meets only words it never trained on, the confusability measures improve gradient boosting's log-loss by 1.3% and the plain list of sounds by 1.2% (both intervals exclude zero). Each adds nothing detectable once the other is in (0.3% and 0.2%, intervals include zero): they are two descriptions of the same information. In the simpler logistic model the gains are smaller and less certain. When speakers rather than words are held out, sound identity seemed to add 1.1% on top of confusability, but that vanishes on unseen words, so it came from memorising individual words.
 
 ![Consonant substitutions compared with chance](results/figures/words_similarity_vs_chance.png)
 
@@ -99,7 +100,7 @@ On test-other the predictors scored as follows (MAE, lower is better):
 | Whisper's output, confidence and clip length | 0.091 | 24% |
 | Both together | 0.079 | 34% |
 
-The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Almost all of its advantage comes from the confidence score and the clip length: those two alone beat the reference-text features by 0.010 (95% interval 0.003 to 0.017, p = 0.006), while Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.92 across the 33 speakers), though for single clips the fit is modest (correlation 0.61). All models underestimate test-other's average error (predicted 10.9%, actual 13.4%), most likely because test-other is harder than the training data.
+The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Most of its advantage, about three quarters, comes from the confidence score and the clip length: those two alone beat the reference-text features by 0.010 (95% interval 0.003 to 0.017, p = 0.006), while Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.91 across the 33 speakers), though for single clips the fit is modest (correlation 0.62). All models underestimate test-other's average error (predicted 10.9%, actual 13.4%), most likely because test-other is harder than the training data. These results are for gradient boosting, the model fixed in advance. With a plain linear model (ridge regression) the confidence-only predictor still beats the reference-text features (p = 0.04), but the full Whisper-output predictor does not (p = 0.46), so the gain from adding Whisper's output text depends on the model.
 
 ![Flagging the worst clips](results/figures/estimate_triage_precision.png)
 
@@ -140,11 +141,11 @@ Python 3.12, from the repository root:
 python -m venv .venv && source .venv/bin/activate   # Windows Git Bash: source .venv/Scripts/activate
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
-make test          # 104 unit tests, under a minute
+make test          # 134 unit tests, about a minute
 make reproduce     # every reported result from data/release, CPU only, about 1.5 hours
 ```
 
-`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`, and `make summary-figure` redraws the top figure from committed predictions in seconds. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`, and `make summary-figure` redraws the top figure from committed predictions in seconds. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Importing the g2p-en package may print NLTK download warnings when its data is missing; they are harmless, because the code does not use that data. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## What is where
 

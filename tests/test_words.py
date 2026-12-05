@@ -130,5 +130,32 @@ class TestCrossModel(unittest.TestCase):
         self.assertTrue(lo <= p <= hi)
 
 
+class TestFitLogit(unittest.TestCase):
+    def test_two_way_clustering_and_combined_homophone_row(self):
+        import pandas as pd
+        import word_errors as we
+        rng = np.random.default_rng(0)
+        n, types = 4000, 200
+        word = rng.integers(0, types, n)
+        flag = (word % 3 == 0).astype(float)
+        count = np.where(flag == 1, np.log1p(1 + word % 2), 0.0)
+        zipf = (word % 7).astype(float)
+        logit = -2 + 0.4 * flag - 0.2 * zipf
+        y = (rng.random(n) < 1 / (1 + np.exp(-logit))).astype(float)
+        X = pd.DataFrame({'zipf': zipf, 'homophone_flag': flag, 'log_homophones': count})
+        terms, std = ['zipf', 'homophone_flag', 'log_homophones'], ['zipf', 'log_homophones']
+        speakers = rng.integers(0, 40, n)
+        one, _ = we.fit_logit(X, y, speakers, terms, std)
+        two, _ = we.fit_logit(X, y, speakers, terms, std, word)
+        one, two = one.set_index('term'), two.set_index('term')
+        self.assertIn('one_homophone_combined', two.index)
+        self.assertAlmostEqual(one.loc['zipf', 'odds_ratio'], two.loc['zipf', 'odds_ratio'])  # same estimates
+        width = lambda t, r: np.log(t.loc[r, 'ci_high'] / t.loc[r, 'ci_low'])
+        self.assertGreater(width(two, 'homophone_flag'), width(one, 'homophone_flag'))  # per-word property: wider
+        sd = X['log_homophones'].std()
+        expected = np.exp(two.loc['homophone_flag', 'coef'] + two.loc['log_homophones', 'coef'] * np.log(2) / sd)
+        self.assertAlmostEqual(two.loc['one_homophone_combined', 'odds_ratio'], expected)
+
+
 if __name__ == '__main__':
     unittest.main()
