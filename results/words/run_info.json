@@ -12,5 +12,8 @@
   "n_g2p_tokens": 75832,
   "n_g2p_types": 24064,
   "command": "python src/word_errors.py --train C:/Users/sushm/Desktop/Code/ds-proj-final-project/data/raw/legacy/train-other-500_base.en_results.csv --output-dir results/words --derived-dir data/derived --n-jobs 4",
-  "minutes": 19.624339278539022
+  "minutes": 19.624339278539022,
+  "cv_subsampled": false,
+  "cv_speakers": 1166,
+  "type_cv_minutes": 16.35650428533554
 }

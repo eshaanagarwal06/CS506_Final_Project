@@ -3,8 +3,9 @@
 ## Main findings
 
 - Frequency is the dominant factor: the rate falls from 35.6% for words rarer than Zipf 3 to 2.7% for words at Zipf 6 or above.
-- Raw error rates rise with neighbour count inside every frequency band (see the table below), but with frequency, letters, dictionary status, function-word status and position controlled the logit gives: neighbour count OR 1.02 (0.99 to 1.04, interval includes 1); more frequent neighbours OR 1.13 (1.12 to 1.15, interval excludes 1); having a homophone OR 1.29 (1.23 to 1.35, interval excludes 1).
-- Prediction (boosting): confusability features lower held-out log-loss by 2.6% (CI of the absolute gain 0.0041 to 0.0044); sound identity adds a further 1.1% on top (CI 0.0017 to 0.0019). Both gains are small next to frequency and length, and the sound-identity gain is not just phone count (extra comparison L+P -> L+S: 2.0%).
+- Raw error rates are higher in the top neighbour band than the bottom one in 5 of 5 frequency bands, but with frequency, letters, dictionary status, function-word status and position controlled the logit gives: neighbour count OR 1.02 (0.99 to 1.04, interval includes 1); more frequent neighbours OR 1.13 (1.12 to 1.15, interval excludes 1); having a homophone OR 1.29 (1.23 to 1.35, interval excludes 1).
+- Prediction, boosting, speaker-grouped folds: confusability features lower held-out log-loss by 2.6% (gain 0.0043, CI 0.0041 to 0.0044); sound identity adds a further 1.1% (CI 0.0017 to 0.0019); sound identity beyond phone count (L+P -> L+S) 2.0%.
+- Prediction, boosting, word-type-grouped folds, unseen words: confusability features lower held-out log-loss by 1.3% (gain 0.0022, CI 0.0007 to 0.0038); sound identity adds a further 0.2% (CI -0.0010 to 0.0016); sound identity beyond phone count (L+P -> L+S) 0.7%.
 - Consonant substitutions keep manner 42% of the time (chance 23%) and place 43% (chance 29%); voicing is kept no more than chance, and 25% differ in voicing alone (chance 6%).
 - Many of the highest-error words are spelling or transcription conventions (for example mamma/mama, katy/katie, 'em/them), which count as errors but are not acoustic mistakes; treat the per-word top lists with that in mind.
 
@@ -32,12 +33,16 @@
 - Logit fitted on 1,000,000 sampled words with frequency, length, dictionary status, function-word status and position controlled; intervals are cluster-robust by speaker. Neighbour count and length are strongly related, so see the robustness model in logit_robust_odds_ratios.csv, which adds phones and syllables.
 - Robustness model odds ratios: log_density 0.980 (0.955 to 1.006); log_more_frequent_neighbours 1.109 (1.091 to 1.127); homophone_flag 1.349 (1.285 to 1.416).
 
-## Prediction (speaker-grouped 5-fold CV, pooled out-of-fold)
+## Prediction (5-fold CV, pooled out-of-fold)
 
-- Modelled on 4,823,074 words (all speakers); base-rate log-loss 0.2142.
+Two groupings: folds grouped by speaker (validation speakers unseen, words seen) and folds grouped by word type (validation words unseen, so a model cannot memorise per-word error rates). Bootstrap clusters are speakers and word types respectively (1,000 resamples).
+
+### Speaker-grouped
+
+- Modelled on 4,823,074 words (all); base-rate log-loss 0.2142.
 - logistic: log-loss L 0.1746, L+C 0.1738, L+S 0.1726, L+C+S 0.1720, L+P 0.1742; AUC L 0.760, L+C 0.763, L+S 0.774, L+C+S 0.775, L+P 0.762.
 - boosting: log-loss L 0.1668, L+C 0.1626, L+S 0.1619, L+C+S 0.1607, L+P 0.1653; AUC L 0.803, L+C 0.812, L+S 0.814, L+C+S 0.816, L+P 0.807.
-- Paired improvement in log-loss (positive = extended model better; speaker-cluster bootstrap, 1,000 resamples):
+- Improvement in log-loss (positive = extended model better):
   - boosting, L -> L+C: 0.00428 (95% CI 0.00412 to 0.00445) (2.56% of control loss; interval excludes 0).
   - boosting, L -> L+S: 0.00495 (95% CI 0.00478 to 0.00514) (2.97% of control loss; interval excludes 0).
   - boosting, L+C -> L+C+S: 0.00182 (95% CI 0.00172 to 0.00193) (1.12% of control loss; interval excludes 0).
@@ -46,6 +51,21 @@
   - logistic, L -> L+S: 0.00207 (95% CI 0.00196 to 0.00218) (1.18% of control loss; interval excludes 0).
   - logistic, L+C -> L+C+S: 0.00176 (95% CI 0.00166 to 0.00187) (1.02% of control loss; interval excludes 0).
   - logistic, L+P -> L+S (extra): 0.00167 (95% CI 0.00157 to 0.00177) (0.96% of control loss; interval excludes 0).
+
+### Word-type-grouped
+
+- Modelled on 4,823,074 words (all); base-rate log-loss 0.2142.
+- logistic: log-loss L 0.1748, L+C 0.1742, L+S 0.1739, L+C+S 0.1736, L+P 0.1744; AUC L 0.759, L+C 0.760, L+S 0.765, L+C+S 0.765, L+P 0.760.
+- boosting: log-loss L 0.1744, L+C 0.1722, L+S 0.1723, L+C+S 0.1719, L+P 0.1735; AUC L 0.747, L+C 0.761, L+S 0.759, L+C+S 0.761, L+P 0.753.
+- Improvement in log-loss (positive = extended model better):
+  - boosting, L -> L+C: 0.00220 (95% CI 0.00074 to 0.00383) (1.26% of control loss; interval excludes 0).
+  - boosting, L -> L+S: 0.00207 (95% CI 0.00035 to 0.00348) (1.19% of control loss; interval excludes 0).
+  - boosting, L+C -> L+C+S: 0.00034 (95% CI -0.00097 to 0.00156) (0.20% of control loss; interval includes 0).
+  - boosting, L+P -> L+S (extra): 0.00114 (95% CI -0.00051 to 0.00249) (0.66% of control loss; interval includes 0).
+  - logistic, L -> L+C: 0.00060 (95% CI -0.00013 to 0.00124) (0.34% of control loss; interval includes 0).
+  - logistic, L -> L+S: 0.00092 (95% CI 0.00008 to 0.00170) (0.52% of control loss; interval excludes 0).
+  - logistic, L+C -> L+C+S: 0.00060 (95% CI -0.00024 to 0.00145) (0.34% of control loss; interval includes 0).
+  - logistic, L+P -> L+S (extra): 0.00058 (95% CI -0.00023 to 0.00135) (0.34% of control loss; interval includes 0).
 
 ## Sound confusions in substitutions
 
@@ -59,6 +79,7 @@
   - differ_only_place: 13.2% vs 9.0% (difference +4.2 points, +3.8 to +4.6).
   - differ_only_voicing: 25.1% vs 6.0% (difference +19.0 points, +18.5 to +19.6).
   - differ_in_exactly_one: 48.2% vs 26.3% (difference +21.9 points, +21.4 to +22.4).
+- Distance between reference and hypothesis pronunciations over all substitutions with both pronunciations (first CMUdict pronunciation or g2p; speaker-cluster 95% CI): identical pronunciation 9.0% (8.6 to 9.4); one phone differs 27.4% (27.0 to 27.8); two or more phones differ 63.6% (63.1 to 64.1). Identical pronunciation means phonetically right but written differently (homophones, spelling variants). Most common: knight/night, mamma/mama, too/to, katy/katie, madame/madam, there/their.
 
 ## Words and pairs
 
@@ -76,4 +97,5 @@
 ## Run
 
 - Command: `python src/word_errors.py --train C:/Users/sushm/Desktop/Code/ds-proj-final-project/data/raw/legacy/train-other-500_base.en_results.csv --output-dir results/words --derived-dir data/derived --n-jobs 4`
-- Run time: 19.6 minutes (wall clock).
+- Run time: 19.6 minutes (wall clock) for the speaker-grouped analysis.
+- The word-type-grouped CV was added in a second run with `--reuse-table --reuse-models`: 16.4 minutes.

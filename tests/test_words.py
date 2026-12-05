@@ -118,5 +118,17 @@ class TestStatistics(unittest.TestCase):
         self.assertGreater(lo, 0)
 
 
+class TestCrossModel(unittest.TestCase):
+    def test_conditional_probability(self):
+        from word_cross_model import cond_prob
+        from word_errors import boot_weights
+        spk = np.repeat(np.arange(4), 5)
+        a = np.array([True, True, False, False, False] * 4)
+        b = np.array([True, False, False, False, False] * 4)
+        p, lo, hi = cond_prob(a, b, spk, boot_weights(4, 50))
+        self.assertAlmostEqual(p, 0.5)
+        self.assertTrue(lo <= p <= hi)
+
+
 if __name__ == '__main__':
     unittest.main()

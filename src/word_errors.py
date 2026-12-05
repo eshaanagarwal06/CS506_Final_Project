@@ -561,25 +561,35 @@ def fig_categories(cat, fig_dir):
 
 def fig_model_deltas(deltas, fig_dir):
     plt = _style()
-    fig, ax = plt.subplots(figsize=(7.5, 3.8))
-    models = list(dict.fromkeys(deltas.model))
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    if 'grouping' not in deltas:
+        deltas = deltas.assign(grouping='speaker')
     comps = list(dict.fromkeys(deltas.comparison))
-    for j, model in enumerate(models):
-        sub = deltas[deltas.model == model].set_index('comparison').reindex(comps)
-        y = np.arange(len(comps)) + (j - 0.5) * 0.3
-        ax.errorbar(sub.delta_log_loss, y, xerr=[sub.delta_log_loss - sub.ci_low,
-                                                 sub.ci_high - sub.delta_log_loss],
-                    fmt='o', capsize=3, color=OKABE[j], label=model)
+    series = [(m, g) for g in ('speaker', 'word_type') for m in ('boosting', 'logistic')
+              if ((deltas.model == m) & (deltas.grouping == g)).any()]
+    glabel = {'speaker': 'speaker-grouped folds', 'word_type': 'word-type-grouped folds (unseen words)'}
+    for j, (model, grouping) in enumerate(series):
+        sub = deltas[(deltas.model == model) & (deltas.grouping == grouping)].set_index('comparison').reindex(comps)
+        y = np.arange(len(comps)) + (j - (len(series) - 1) / 2) * 0.18
+        ax.errorbar(sub.delta_log_loss, y, xerr=[sub.delta_log_loss - sub.ci_low, sub.ci_high - sub.delta_log_loss],
+                    fmt='o' if grouping == 'speaker' else 's', mfc=OKABE[0 if model == 'boosting' else 1] if grouping == 'speaker' else 'white',
+                    capsize=3, color=OKABE[0 if model == 'boosting' else 1], label=f'{model}, {glabel[grouping]}')
     ax.axvline(0, color='black', lw=0.8)
     ax.set_yticks(range(len(comps)))
     ax.set_yticklabels(comps)
     ax.invert_yaxis()
     ax.set_xlabel('improvement in log-loss (nats per word; positive = extended model better)')
-    pick = lambda comp: deltas[(deltas.model == 'boosting') & (deltas.comparison == comp)].iloc[0]
-    c, sd = pick('L -> L+C'), pick('L+C -> L+C+S')
-    ax.set_title(f'Boosting: confusability cuts log-loss {100 * c.relative_to_control:.1f}%, '
-                 f'sound identity a further {100 * sd.relative_to_control:.1f}%')
-    ax.legend(frameon=False, fontsize=8)
+
+    def pick(g, comp):
+        r = deltas[(deltas.model == 'boosting') & (deltas.grouping == g) & (deltas.comparison == comp)]
+        return r.iloc[0] if len(r) else None
+    parts = []
+    for g, name in (('speaker', 'seen words'), ('word_type', 'unseen words')):
+        c, sd = pick(g, 'L -> L+C'), pick(g, 'L+C -> L+C+S')
+        if c is not None:
+            parts.append(f'{name}: C {100 * c.relative_to_control:.1f}%, S {100 * sd.relative_to_control:.1f}%')
+    ax.set_title('Boosting log-loss gain from confusability (C) and sound identity (S)\n' + '; '.join(parts), fontsize=10)
+    ax.legend(frameon=False, fontsize=7)
     _save(fig, 'words_model_comparison', fig_dir)
 
 
@@ -620,6 +630,21 @@ def fig_heatmap(matrix, fig_dir):
     ax.set_title('Consonant substitutions concentrate on similar sounds (rows sum to 1)')
     fig.colorbar(im, ax=ax, fraction=0.04, label='share of substitutions of that reference consonant')
     _save(fig, 'words_consonant_confusions', fig_dir)
+
+
+def fig_same_sound(dist, fig_dir):
+    plt = _style()
+    fig, ax = plt.subplots(figsize=(6.5, 3.8))
+    x = np.arange(len(dist))
+    ax.bar(x, dist.share * 100, color=[OKABE[2], OKABE[0], OKABE[1]],
+           yerr=[(dist.share - dist.ci_low) * 100, (dist.ci_high - dist.share) * 100], capsize=3)
+    ax.set_xticks(x)
+    ax.set_xticklabels([c.replace(' ', chr(10), 1) for c in dist.category], fontsize=8)
+    ax.set_ylabel('word substitutions (%)')
+    ax.set_title(f'{100 * dist.share.iloc[0]:.0f}% of substitutions sound identical to the reference word '
+                 '(spelling or homophone), '
+                 f'{100 * dist.share.iloc[1]:.0f}% differ by one phone', fontsize=9)
+    _save(fig, 'words_same_sound_substitutions', fig_dir)
 
 
 def fig_similarity(sim, fig_dir):
@@ -806,6 +831,8 @@ def sound_confusions(words, n_boot=N_BOOT):
     long_counts = Counter()
     per_speaker = np.zeros((n_spk, k * k))
     kind_counts = Counter()
+    dist_by_speaker = np.zeros((n_spk, 3))
+    same_pairs = Counter()
     used = 0
     for spk, w, h, count in pairs.itertuples(index=False):
         key = (w, h)
@@ -817,6 +844,10 @@ def sound_confusions(words, n_boot=N_BOOT):
         if ops is None:
             continue
         used += count
+        distance = sum(op != 'match' for op, _, _ in ops)
+        dist_by_speaker[spk, min(distance, 2)] += count
+        if distance == 0:
+            same_pairs[key] += count
         for op, r, hy in ops:
             long_counts[(op, r, hy)] += count
             if op == 'sub':
@@ -845,9 +876,19 @@ def sound_confusions(words, n_boot=N_BOOT):
     n_sub_events = sum(kind_counts.values())
     shares = pd.DataFrame([{'kind': kd, 'count': c, 'share': c / n_sub_events}
                            for kd, c in sorted(kind_counts.items())])
+    dist_labels = ['identical pronunciation', 'one phone differs', 'two or more phones differ']
+    dist_total = dist_by_speaker.sum(0)
+    boot_d = (weights @ dist_by_speaker)
+    boot_share = boot_d / boot_d.sum(1, keepdims=True)
+    dist = pd.DataFrame({'category': dist_labels, 'count': dist_total.astype(int),
+                         'share': dist_total / dist_total.sum(),
+                         'ci_low': np.quantile(boot_share, 0.025, axis=0),
+                         'ci_high': np.quantile(boot_share, 0.975, axis=0)})
+    same = pd.DataFrame([{'ref_word': w, 'hyp_word': h, 'count': c,
+                          'pronunciation': ' '.join(pron(w)[0])} for (w, h), c in same_pairs.most_common(30)])
     info = {'alphabetic_substitution_tokens': int(len(sub)), 'tokens_aligned': int(used),
             'phone_substitution_events': int(n_sub_events)}
-    return long, sim, shares, total[0], info
+    return long, sim, shares, total[0], info, dist, same
 
 
 # ----------------------------------------------------------------- descriptives
@@ -956,7 +997,7 @@ def fmt_ci(v, lo, hi, digits=4):
 def findings(ctx):
     d = ctx['desc']
     odds = ctx['odds'].set_index('term')
-    deltas = ctx['deltas'].set_index(['model', 'comparison'])
+    deltas = ctx['deltas'][ctx['deltas'].grouping == 'speaker'].set_index(['model', 'comparison'])
     out = []
     freq = d['freq']
     top = freq[(freq.label != 'OOV') & (freq.lo >= 6)]
@@ -974,16 +1015,26 @@ def findings(ctx):
         hit, r = excl(term)
         parts.append(f"{name} OR {r.odds_ratio:.2f} ({r.ci_low:.2f} to {r.ci_high:.2f}, "
                      + ('interval excludes 1' if hit else 'interval includes 1') + ')')
-    out.append('- Raw error rates rise with neighbour count inside every frequency band (see the table below), but with frequency, '
-               'letters, dictionary status, function-word status and position controlled the logit gives: ' + '; '.join(parts) + '.')
-    c = deltas.loc[('boosting', 'L -> L+C')]
-    sd = deltas.loc[('boosting', 'L+C -> L+C+S')]
-    ls = deltas.loc[('boosting', 'L+P -> L+S (extra)')]
-    out.append(f"- Prediction (boosting): confusability features lower held-out log-loss by {100 * c.relative_to_control:.1f}% "
-               f"(CI of the absolute gain {c.ci_low:.4f} to {c.ci_high:.4f}); sound identity adds a further "
-               f"{100 * sd.relative_to_control:.1f}% on top (CI {sd.ci_low:.4f} to {sd.ci_high:.4f}). "
-               f"Both gains are small next to frequency and length, and the sound-identity gain is not just phone count "
-               f"(extra comparison L+P -> L+S: {100 * ls.relative_to_control:.1f}%).")
+    dens = d['dens']
+    rising = total = 0
+    for band in dens.freq_band.unique():
+        sub = dens[(dens.freq_band == band) & (dens.n >= 500)]
+        if len(sub) >= 2:
+            total += 1
+            rising += int(sub.iloc[-1].rate > sub.iloc[0].rate)
+    out.append(f'- Raw error rates are higher in the top neighbour band than the bottom one in {rising} of {total} frequency bands, '
+               'but with frequency, letters, dictionary status, function-word status and position controlled the logit gives: '
+               + '; '.join(parts) + '.')
+    for g, name in (('speaker', 'speaker-grouped folds'), ('word_type', 'word-type-grouped folds, unseen words')):
+        if (('boosting', 'L -> L+C') not in deltas.index) or g not in set(ctx['deltas'].grouping):
+            continue
+        dg = ctx['deltas'][ctx['deltas'].grouping == g].set_index(['model', 'comparison'])
+        c, sd = dg.loc[('boosting', 'L -> L+C')], dg.loc[('boosting', 'L+C -> L+C+S')]
+        ls = dg.loc[('boosting', 'L+P -> L+S (extra)')]
+        out.append(f"- Prediction, boosting, {name}: confusability features lower held-out log-loss by "
+                   f"{100 * c.relative_to_control:.1f}% (gain {c.delta_log_loss:.4f}, CI {c.ci_low:.4f} to {c.ci_high:.4f}); "
+                   f"sound identity adds a further {100 * sd.relative_to_control:.1f}% (CI {sd.ci_low:.4f} to {sd.ci_high:.4f}); "
+                   f"sound identity beyond phone count (L+P -> L+S) {100 * ls.relative_to_control:.1f}%.")
     sim = ctx['sim'].set_index('property')
     out.append(f"- Consonant substitutions keep manner {100 * sim.loc['keep_manner'].observed:.0f}% of the time "
                f"(chance {100 * sim.loc['keep_manner'].chance:.0f}%) and place {100 * sim.loc['keep_place'].observed:.0f}% "
@@ -1059,19 +1110,28 @@ def write_summary(path, ctx):
     lines.append('')
     # prediction
     m, dl = ctx['metrics'], ctx['deltas']
-    lines += ['## Prediction (speaker-grouped 5-fold CV, pooled out-of-fold)', '',
-              f"- Modelled on {int(m.n_words.iloc[0]):,} words"
-              + (f" from {ctx['cv_speakers']} speakers (subsample of whole speakers)" if ctx['cv_subsampled'] else ' (all speakers)')
-              + f"; base-rate log-loss {m.base_rate_log_loss.iloc[0]:.4f}."]
-    for model in m.model.unique():
-        s = m[m.model == model].set_index('config')
-        lines.append(f"- {model}: log-loss " + ', '.join(f"{c} {s.loc[c].log_loss:.4f}" for c in s.index)
-                     + '; AUC ' + ', '.join(f"{c} {s.loc[c].auc:.3f}" for c in s.index) + '.')
-    lines.append('- Paired improvement in log-loss (positive = extended model better; speaker-cluster bootstrap, 1,000 resamples):')
-    for row in dl.itertuples():
-        verdict = 'interval excludes 0' if row.ci_low > 0 or row.ci_high < 0 else 'interval includes 0'
-        lines.append(f"  - {row.model}, {row.comparison}: {fmt_ci(row.delta_log_loss, row.ci_low, row.ci_high, 5)} "
-                     f"({100 * row.relative_to_control:.2f}% of control loss; {verdict}).")
+    lines += ['## Prediction (5-fold CV, pooled out-of-fold)', '',
+              'Two groupings: folds grouped by speaker (validation speakers unseen, words seen) and folds grouped by '
+              'word type (validation words unseen, so a model cannot memorise per-word error rates). '
+              'Bootstrap clusters are speakers and word types respectively (1,000 resamples).']
+    for g, title in (('speaker', 'Speaker-grouped'), ('word_type', 'Word-type-grouped')):
+        mg, dg = m[m.grouping == g], dl[dl.grouping == g]
+        if mg.empty:
+            continue
+        lines += ['', f'### {title}', '',
+                  f"- Modelled on {int(mg.n_words.iloc[0]):,} words"
+                  + (f" from {ctx['cv_speakers']} speakers (subsample of whole speakers)"
+                     if g == 'speaker' and ctx['cv_subsampled'] else ' (all)')
+                  + f"; base-rate log-loss {mg.base_rate_log_loss.iloc[0]:.4f}."]
+        for model in mg.model.unique():
+            s_ = mg[mg.model == model].set_index('config')
+            lines.append(f"- {model}: log-loss " + ', '.join(f"{c} {s_.loc[c].log_loss:.4f}" for c in s_.index)
+                         + '; AUC ' + ', '.join(f"{c} {s_.loc[c].auc:.3f}" for c in s_.index) + '.')
+        lines.append('- Improvement in log-loss (positive = extended model better):')
+        for row in dg.itertuples():
+            verdict = 'interval excludes 0' if row.ci_low > 0 or row.ci_high < 0 else 'interval includes 0'
+            lines.append(f"  - {row.model}, {row.comparison}: {fmt_ci(row.delta_log_loss, row.ci_low, row.ci_high, 5)} "
+                         f"({100 * row.relative_to_control:.2f}% of control loss; {verdict}).")
     lines.append('')
     # confusions
     sim = ctx['sim'].set_index('property')
@@ -1085,6 +1145,12 @@ def write_summary(path, ctx):
     for name, row in sim.iterrows():
         lines.append(f"  - {name}: {100 * row.observed:.1f}% vs {100 * row.chance:.1f}% "
                      f"(difference {100 * row.difference:+.1f} points, {100 * row.diff_ci_low:+.1f} to {100 * row.diff_ci_high:+.1f}).")
+    dist = ctx['dist'].set_index('category')
+    lines.append('- Distance between reference and hypothesis pronunciations over all substitutions with both pronunciations '
+                 '(first CMUdict pronunciation or g2p; speaker-cluster 95% CI): ' + '; '.join(
+                     f"{k} {100 * r.share:.1f}% ({100 * r.ci_low:.1f} to {100 * r.ci_high:.1f})" for k, r in dist.iterrows())
+                 + '. Identical pronunciation means phonetically right but written differently (homophones, spelling variants).'
+                 + ' Most common: ' + ', '.join(f"{r['ref_word']}/{r['hyp_word']}" for r in ctx['same'].head(6).to_dict('records')) + '.')
     tw = d['top_words'].head(8)
     lines += ['', '## Words and pairs', '',
               '- Highest error rates among words with at least 200 occurrences: '
@@ -1105,7 +1171,11 @@ def write_summary(path, ctx):
               'length are strongly related, and frequency is linear in the logit, so some nonlinearity can leak into the '
               'confusability terms. The boosting comparison guards against that.',
               '', '## Run', '',
-              f"- Command: `{r['command']}`", f"- Run time: {r['minutes']:.1f} minutes (wall clock).", '']
+              f"- Command: `{r['command']}`", f"- Run time: {r['minutes']:.1f} minutes (wall clock) for the speaker-grouped analysis."]
+    if 'type_cv_minutes' in r:
+        lines.append(f"- The word-type-grouped CV was added in a second run with `--reuse-table --reuse-models`: "
+                     f"{r['type_cv_minutes']:.1f} minutes.")
+    lines.append('')
     Path(path).write_text('\n'.join(lines), encoding='utf-8')
 
 
@@ -1131,7 +1201,7 @@ def main(argv=None):
                     help='subsample this many whole speakers for the cross-validated models')
     ap.add_argument('--reuse-table', action='store_true', help='reuse a saved word table if present')
     ap.add_argument('--reuse-models', action='store_true',
-                    help='reload model_metrics.csv and model_deltas.csv instead of refitting (figures/summary only)')
+                    help='reload saved model_metrics.csv/model_deltas.csv for groupings already present')
     ap.add_argument('--skip-models', action='store_true', help='development only')
     args = ap.parse_args(argv)
     t_start = time.time()
@@ -1191,15 +1261,18 @@ def main(argv=None):
     ctx['desc'] = descriptives(wd, out_dir, fig_dir)
 
     say('sound confusions ...')
-    long, sim, shares, cmat, info = sound_confusions(wd)
+    long, sim, shares, cmat, info, dist, same = sound_confusions(wd)
     long.to_csv(out_dir / 'phone_confusion_counts.csv', index=False)
     sim.to_csv(out_dir / 'consonant_similarity_vs_chance.csv', index=False)
     shares.to_csv(out_dir / 'phone_substitution_kinds.csv', index=False)
     pd.DataFrame(cmat, index=CONSONANT_ORDER, columns=CONSONANT_ORDER).to_csv(
         out_dir / 'consonant_confusion_matrix.csv')
+    dist.to_csv(out_dir / 'substitution_pronunciation_distance.csv', index=False)
+    same.to_csv(out_dir / 'top30_same_sound_substitutions.csv', index=False)
+    fig_same_sound(dist, fig_dir)
     fig_heatmap(cmat, fig_dir)
     fig_similarity(sim, fig_dir)
-    ctx.update(sim=sim, shares=shares, sound_info=info, n_cc=int(cmat.sum()))
+    ctx.update(dist=dist, same=same, sim=sim, shares=shares, sound_info=info, n_cc=int(cmat.sum()))
 
     say('design matrices ...')
     X = design_frame(wd)
@@ -1223,39 +1296,56 @@ def main(argv=None):
     if args.skip_models:
         say('models skipped')
         metrics = deltas = None
-    elif args.reuse_models and (out_dir / 'model_metrics.csv').exists():
-        metrics = pd.read_csv(out_dir / 'model_metrics.csv')
-        deltas = pd.read_csv(out_dir / 'model_deltas.csv')
-        fig_model_deltas(deltas, fig_dir)
-        info = json.loads((out_dir / 'run_info.json').read_text(encoding='utf-8'))
-        ctx.update(metrics=metrics, deltas=deltas, cv_subsampled=info.get('cv_subsampled', False),
-                   cv_speakers=info.get('cv_speakers', run['n_speakers']))
-        # keep the original run's command and timing so the summary describes the real run
-        for key in ('command', 'minutes', 'model_minutes', 'cv_subsampled', 'cv_speakers'):
-            if key in info:
-                run[key] = info[key]
-        say('reused saved model results')
     else:
-        t_models = time.time()
-        spk_ids = np.unique(wd['speaker_id'])
-        cv_sub = bool(args.cv_speakers and args.cv_speakers < len(spk_ids))
-        if cv_sub:
-            keep = np.random.default_rng(SEED).choice(spk_ids, size=args.cv_speakers, replace=False)
-            mask = wd['speaker_id'].isin(keep).to_numpy()
+        mpath, dpath = out_dir / 'model_metrics.csv', out_dir / 'model_deltas.csv'
+        metrics = deltas = None
+        if args.reuse_models and mpath.exists():
+            metrics, deltas = pd.read_csv(mpath), pd.read_csv(dpath)
+            for frame in (metrics, deltas):
+                if 'grouping' not in frame:
+                    frame.insert(0, 'grouping', 'speaker')
+            info = json.loads((out_dir / 'run_info.json').read_text(encoding='utf-8'))
+            run.update({k: info[k] for k in ('command', 'minutes', 'model_minutes', 'cv_subsampled', 'cv_speakers',
+                                             'type_cv_minutes') if k in info})
+            run.setdefault('cv_subsampled', False)
+            run.setdefault('cv_speakers', run['n_speakers'])
+            say('reused saved speaker-grouped model results')
         else:
-            mask = np.ones(len(wd), dtype=bool)
-        Xm, ym = X[mask].reset_index(drop=True), y[mask]
-        sm_codes = pd.Categorical(wd['speaker_id'][mask]).codes.astype(np.int64)
-        say(f'cross-validated models on {mask.sum():,} words, {sm_codes.max() + 1} speakers ...')
-        oof, _ = cross_validated_models(Xm, ym, sm_codes, n_jobs=n_jobs)
-        metrics, deltas = evaluate_models(oof, ym, sm_codes)
-        metrics.to_csv(out_dir / 'model_metrics.csv', index=False)
-        deltas.to_csv(out_dir / 'model_deltas.csv', index=False)
+            t_models = time.time()
+            spk_ids = np.unique(wd['speaker_id'])
+            cv_sub = bool(args.cv_speakers and args.cv_speakers < len(spk_ids))
+            if cv_sub:
+                keep = np.random.default_rng(SEED).choice(spk_ids, size=args.cv_speakers, replace=False)
+                mask = wd['speaker_id'].isin(keep).to_numpy()
+            else:
+                mask = np.ones(len(wd), dtype=bool)
+            Xm, ym = X[mask].reset_index(drop=True), y[mask]
+            sm_codes = pd.Categorical(wd['speaker_id'][mask]).codes.astype(np.int64)
+            say(f'speaker-grouped CV on {mask.sum():,} words, {sm_codes.max() + 1} speakers ...')
+            oof, _ = cross_validated_models(Xm, ym, sm_codes, n_jobs=n_jobs)
+            metrics, deltas = evaluate_models(oof, ym, sm_codes)
+            metrics.insert(0, 'grouping', 'speaker')
+            deltas.insert(0, 'grouping', 'speaker')
+            run['cv_subsampled'], run['cv_speakers'] = cv_sub, int(sm_codes.max() + 1)
+            run['model_minutes'] = (time.time() - t_models) / 60
+            del oof, Xm
+        if not (args.reuse_models and 'word_type' in set(metrics.grouping)):
+            t_type = time.time()
+            metrics = metrics[metrics.grouping != 'word_type']
+            deltas = deltas[deltas.grouping != 'word_type']
+            type_codes = pd.Categorical(wd['word']).codes.astype(np.int64)
+            say(f'word-type-grouped CV on {len(y):,} words, {type_codes.max() + 1:,} word types ...')
+            oof_t, _ = cross_validated_models(X, y, type_codes, n_jobs=n_jobs)
+            m2, d2 = evaluate_models(oof_t, y, type_codes)
+            m2.insert(0, 'grouping', 'word_type')
+            d2.insert(0, 'grouping', 'word_type')
+            metrics, deltas = pd.concat([metrics, m2], ignore_index=True), pd.concat([deltas, d2], ignore_index=True)
+            run['type_cv_minutes'] = (time.time() - t_type) / 60
+        metrics.to_csv(mpath, index=False)
+        deltas.to_csv(dpath, index=False)
         fig_model_deltas(deltas, fig_dir)
-        ctx.update(metrics=metrics, deltas=deltas, cv_subsampled=cv_sub,
-                   cv_speakers=int(sm_codes.max() + 1))
-        run['cv_subsampled'], run['cv_speakers'] = cv_sub, int(sm_codes.max() + 1)
-        run['model_minutes'] = (time.time() - t_models) / 60
+        ctx.update(metrics=metrics, deltas=deltas, cv_subsampled=run['cv_subsampled'],
+                   cv_speakers=run['cv_speakers'])
 
     if 'minutes' not in run:
         run['minutes'] = (time.time() - t_start) / 60
