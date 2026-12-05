@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+import matplotlib as _mpl
+_mpl.rcParams['svg.hashsalt'] = 'cs506'  # stable SVG element ids, so reruns give identical files
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,7 +79,7 @@ def fig_frequency(freq, fig_dir):
 
 def fig_odds(odds, fig_dir):
     plt = we._style()
-    terms = [t for t in odds.term.unique() if t != 'const']
+    terms = [t for t in odds.term.unique() if t not in ('const', 'one_homophone_combined')]
     fig, ax = plt.subplots(figsize=(8, 0.5 * len(terms) + 1.6))
     for j, m in enumerate(MODELS):
         sub = odds[odds.model == m].set_index('term').reindex(terms)
@@ -89,7 +91,7 @@ def fig_odds(odds, fig_dir):
     ax.set_yticks(range(len(terms)))
     ax.set_yticklabels([we.FEATURE_LABELS.get(t, t) for t in terms])
     ax.invert_yaxis()
-    ax.set_xlabel('odds ratio of a word error (per 1 SD, or flag); 95% CI, cluster-robust by speaker (33 clusters)')
+    ax.set_xlabel('odds ratio of a word error (per 1 SD, or flag); 95% CI, clustered by speaker (33) and word type')
     ax.set_title('Same word properties predict errors in all three models')
     ax.legend(frameon=False, fontsize=8)
     we._save(fig, 'words_cross_model_odds', fig_dir)
@@ -156,9 +158,10 @@ def main(argv=None):
     terms = we.L_FEATURES + we.C_FEATURES
     std_terms = ['zipf', 'letters', 'rel_position', 'log_n_words', 'log_density',
                  'log_more_frequent_neighbours', 'log_homophones', 'n_variants']
+    word_types = pd.Categorical(ref['word'].astype(str)).codes.astype(np.int64)
     frames = []
     for m in MODELS:
-        odds, n = we.fit_logit(X, wd[m]['error'].to_numpy(dtype=float), spk, terms, std_terms)
+        odds, n = we.fit_logit(X, wd[m]['error'].to_numpy(dtype=float), spk, terms, std_terms, word_types)
         odds.insert(0, 'model', m)
         frames.append(odds)
     odds = pd.concat(frames, ignore_index=True)
@@ -225,7 +228,7 @@ def write_summary(path, c):
           '## Which word properties matter (logit, L+C specification)', '',
           'Same specification as the train-other-500 study: frequency, letters, dictionary status, stop word, position, '
           'plus neighbours, more frequent neighbours, homophones and pronunciation variants. Standard errors are clustered by '
-          f"speaker, and there are only {c['n_spk']} speakers, so the intervals are rough.", '']
+          f"speaker and word type, and there are only {c['n_spk']} speakers, so the intervals are rough.", '']
     for term in ['zipf', 'letters', 'log_density', 'log_more_frequent_neighbours', 'homophone_flag', 'n_variants']:
         s = odds[odds.term == term].set_index('model')
         L.append(f"- {we.FEATURE_LABELS[term]}: " + '; '.join(
@@ -248,7 +251,7 @@ def write_summary(path, c):
           '## Limits', '',
           f"- Only {c['n_spk']} speakers and {c['n_words']:,} words; rare-word bands are small. Models share "
           'the same decoder family and training data, so overlap is expected.',
-          '- Intervals: speaker-cluster bootstrap (1,000 resamples) for rates and overlap probabilities; cluster-robust logit.',
+          '- Intervals: speaker-cluster bootstrap (1,000 resamples) for rates and overlap probabilities; logit intervals clustered by speaker and word type.',
           '', '## Run', '', f"- Command: `{c['command']}`", f"- Run time: {c['minutes']:.1f} minutes.", '']
     Path(path).write_text('\n'.join(L), encoding='utf-8')
 
