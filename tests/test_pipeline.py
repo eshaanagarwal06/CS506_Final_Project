@@ -658,7 +658,7 @@ class TestVisualization(unittest.TestCase):
             for name in ['wer.png','wer.svg','wer_bins.csv','dashboard.html','manifest.json']:
                 self.assertTrue((root/name).stat().st_size>0)
             self.assertEqual(pd.read_csv(root/'wer_bins.csv')['count'].sum(),len(values))
-            page = (root/'dashboard.html').read_text()
+            page = (root/'dashboard.html').read_text(encoding='utf-8')
             self.assertIn('PRELIMINARY SMOKE',page)
             self.assertIn('Plotly.newPlot',page)
             self.assertNotIn('<script src=',page)
@@ -715,6 +715,8 @@ class TestFinalCollection(unittest.TestCase):
             self.assertEqual(collection.select_device('cpu', torch), ('cpu', False))
             self.assertEqual(collection.select_device('auto', torch),
                              ('cuda', True) if available else ('cpu', False))
+            self.assertEqual(collection.select_device('auto', torch, 'fp32'),
+                             ('cuda', False) if available else ('cpu', False))
             if available:
                 self.assertEqual(collection.select_device('cuda', torch), ('cuda', True))
             else:
@@ -798,7 +800,8 @@ class TestFinalCollection(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             for dataset, model, limit, name in [
-                ('train-other-500', 'tiny.en', 1, 'sample.csv'),
+                ('train-other-500', 'medium.en', 1, 'sample.csv'),
+                ('test-other', 'tiny.en', 1, 'test-other_tiny.en_results.csv'),
                 ('test-other', 'base.en', 2940, 'sample.csv'),
                 ('test-other', 'base.en', 1, 'test-other_base.en_results.csv'),
                 ('test-other', 'base.en', None, 'train-other-500_base.en_results.csv')]:
@@ -837,12 +840,13 @@ class TestFinalPreprocessing(unittest.TestCase):
     def test_g2p_fallback(self):
         preprocessing.pronounce_word.cache_clear()
         try:
-            with patch.object(preprocessing, '_cmu', {}), patch.object(preprocessing, '_g2p', return_value=['K', 'AE1', 'T', ' ']) as g2p:
+            with patch.object(preprocessing, '_cmu', {}), patch.object(preprocessing, '_g2p') as g2p:
+                g2p.predict.return_value = ['K', 'AE1', 'T', ' ']
                 row = preprocessing.extract_phonemes('NONCEWORD')
                 self.assertEqual(row['phonemes'], 'K AE T')
                 self.assertEqual(row['g2p_words'], 'nonceword')
                 self.assertEqual(row['unresolved_words'], '')
-                g2p.assert_called_once_with('nonceword')
+                g2p.predict.assert_called_once_with('nonceword')
         finally:
             preprocessing.pronounce_word.cache_clear()
 
