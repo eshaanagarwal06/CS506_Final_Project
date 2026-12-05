@@ -1,0 +1,16 @@
+{
+  "n_clips": 148688,
+  "n_speakers": 1166,
+  "max_speakers": null,
+  "n_tokens": 4858957,
+  "n_nonword": 35883,
+  "n_words": 4823074,
+  "mismatch_errors": 0,
+  "mismatch_words": 0,
+  "mismatch_note": "",
+  "n_unresolved": 0,
+  "n_g2p_tokens": 75832,
+  "n_g2p_types": 24064,
+  "command": "python src/word_errors.py --train C:/Users/sushm/Desktop/Code/ds-proj-final-project/data/raw/legacy/train-other-500_base.en_results.csv --output-dir results/words --derived-dir data/derived --n-jobs 4",
+  "minutes": 19.624339278539022
+}
