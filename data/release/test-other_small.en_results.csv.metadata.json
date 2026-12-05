@@ -2,7 +2,8 @@
   "clips": 2939,
   "complete": true,
   "config": {
-    "collector_sha256": "ff4891ed9bd59ec3a50086a5bf3a3516bb7b6abe484e99d70860c3857b7082da",
+    "collector_sha256": "12336883b7cb2c1a7e5422aba4d3ecccc760166bea2ccf30ea088535639c7cb0",
+    "confidence": "duration-weighted segment avg_logprob",
     "cuda": "12.8",
     "dataset": "test-other",
     "dataset_config": "other",
@@ -41,6 +42,6 @@
       "torch": "2.11.0+cu128"
     }
   },
-  "sha256": "135a1c2ba32ed65f015c772494026ae432356cb24496a476db157a66ec3a595e",
+  "sha256": "78a30fd44abf12370eb2e66eecd739a963eb8eb4fc24948abe62ddf52f22d3a9",
   "speakers": 33
 }

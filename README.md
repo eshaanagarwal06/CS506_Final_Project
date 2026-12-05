@@ -95,15 +95,15 @@ On test-other the predictors scored as follows (MAE, lower is better):
 |---|---|---|
 | Guess the training median | 0.121 | |
 | Correct-transcript features (length, rarity, coverage) | 0.104 | 13% |
-| Whisper's confidence and clip length only | 0.094 | 22% |
+| Whisper's confidence and clip length only | 0.095 | 22% |
 | Whisper's output, confidence and clip length | 0.091 | 24% |
 | Both together | 0.079 | 34% |
 
-The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Almost all of its advantage comes from the confidence score and the clip length; Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.92 across the 33 speakers), though for single clips the fit is modest (correlation 0.61). Because test-other is harder than the training data, all models underestimate its average error (predicted 10.9%, actual 13.4%).
+The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Almost all of its advantage comes from the confidence score and the clip length: those two alone beat the reference-text features by 0.010 (95% interval 0.003 to 0.017, p = 0.006), while Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.92 across the 33 speakers), though for single clips the fit is modest (correlation 0.61). All models underestimate test-other's average error (predicted 10.9%, actual 13.4%), most likely because test-other is harder than the training data.
 
 ![Flagging the worst clips](results/figures/estimate_triage_precision.png)
 
-The practical use is triage. If we flag the 10% of clips with the highest predicted error for human checking, half of the flagged clips are truly among the worst 10%. The reference-text predictor manages 37%, and random flagging 10%.
+The practical use is triage. If we flag the 10% of clips with the highest predicted error for human checking, about half of the flagged clips (50%) are truly among the worst 10%. The reference-text predictor manages 37%, and random flagging 10%.
 
 Details: [`results/estimation/SUMMARY.md`](results/estimation/SUMMARY.md).
 
