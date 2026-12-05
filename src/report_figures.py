@@ -67,34 +67,59 @@ def speaker_mae_intervals(predictions, actual, speakers, n_boot=BOOTSTRAPS, seed
     return table
 
 
+# Plain-language rows for the chart, grouped by what information they use. Indexes refer to BARS.
+GROUPS = [
+    ('Starting point', [(0, 'Guess the same typical value for every clip', 'CONTEXT')]),
+    ('Using the correct transcript', [
+        (1, 'Length of the sentence and how rare its words are', 'BLUE'),
+        (2, '+ share of words missing from the pronunciation dictionary', 'BLUE'),
+        (3, '+ the sounds in the sentence (phonetic features)', 'BLUE')]),
+    ('Using only what Whisper produced, no transcript needed', [
+        (4, "Whisper's confidence and the clip's length", 'RED'),
+        (5, '+ the words Whisper wrote', 'RED')]),
+    ('Using both', [(6, "Whisper's output plus the transcript measures", 'TEXT')]),
+]
+
+
 def plot(table, path):
-    fig, ax = plt.subplots(figsize=(10, 5.2))
-    y = np.arange(len(table))[::-1]
-    colours = [c for *_, c in BARS]
-    ax.barh(y, table.mae, color=colours, height=0.62)
-    ax.errorbar(table.mae, y, xerr=[table.mae - table.ci_low, table.ci_high - table.mae],
-                fmt='none', ecolor='#222', capsize=3, lw=1)
-    for yi, (_, r) in zip(y, table.iterrows()):
-        note = 'the bar to beat' if r.name == 0 else f'{r.better_than_median:.0%} better than the median'
-        ax.text(r.ci_high + 0.002, yi, f'{r.mae:.3f}  ({note})', va='center', fontsize=9)
-    ax.set_yticks(y, table.predictor)
-    ax.set_xlim(0, table.ci_high.max() * 1.45)
-    ax.set_xlabel("Average miss when predicting a clip's WER (MAE; 0.10 means off by 10 WER points). Lower is better.")
-    fig.suptitle("Whisper's own confidence predicts its errors better than the correct transcript does,\n"
-                 'and phonetic features add nothing', fontweight='bold', x=0.01, ha='left')
-    ax.spines[['top', 'right']].set_visible(False)
-    fig.text(0.01, 0.01, 'Independent test: 2,939 LibriSpeech test-other clips, 33 unseen speakers, Whisper base.en. '
-             'Gradient boosting fitted once on 148,688 training clips.\n'
-             'Bars: 95% intervals from resampling speakers. They overlap because every predictor struggles on the same hard '
-             'speakers; paired tests on the same clips decide the differences.',
-             fontsize=7.5, color='#555')
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for suffix in ('.png', '.svg'):
-        fig.savefig(path.with_suffix(suffix), dpi=200, bbox_inches='tight',
-                    metadata={'Date': None} if suffix == '.svg' else None)
-    plt.close(fig)
+    import chart_style as cs
+    fig, ax = cs.canvas(8.2, 6.4, left=0.15, right=1.7, top=1.05, bottom=0.95)
+    mae = table.mae.to_numpy() * 100
+    lo, hi = table.ci_low.to_numpy() * 100, table.ci_high.to_numpy() * 100
+    base = mae[0]
+    y = 0.0
+    for heading, rows in GROUPS:
+        ax.text(0, y, heading.upper(), fontsize=8, fontweight='bold', color=cs.MUTED, va='bottom')
+        y -= 0.62
+        for i, label, colour in rows:
+            if i >= len(table):
+                continue
+            ax.text(0, y + 0.28, label, fontsize=9.5, color=cs.INK, va='bottom')
+            ax.barh(y, mae[i], height=0.36, color=getattr(cs, colour), zorder=2)
+            ax.plot([lo[i], hi[i]], [y, y], color=cs.INK, lw=0.9, zorder=3, solid_capstyle='butt')
+            ax.plot([lo[i]] * 2 + [None] + [hi[i]] * 2, [y - 0.07, y + 0.07, None, y - 0.07, y + 0.07],
+                    color=cs.INK, lw=0.9, zorder=3)
+            note = '' if i == 0 else f'   {1 - mae[i] / base:.0%} smaller miss than guessing'
+            ax.text(hi[i] + 0.25, y, f'{mae[i]:.1f}', fontsize=10, fontweight='bold', color=cs.INK, va='center')
+            ax.text(hi[i] + 1.05, y, note, fontsize=8.5, color=cs.MUTED, va='center')
+            y -= 0.95
+        y -= 0.15
+    ax.set_ylim(y + 0.4, 0.35)
+    ax.set_xlim(0, base * 1.32)
+    ax.set_yticks([])
+    ax.set_xticks(range(0, int(base * 1.32) + 1, 2))
+    ax.set_xticklabels([f'{t}' for t in range(0, int(base * 1.32) + 1, 2)])
+    cs.grid(ax, 'x')
+    ax.axvline(0, color=cs.BASELINE, lw=0.8)
+    ax.set_xlabel('percentage points off, on average', fontsize=8.5, color=cs.MUTED, loc='left')
+    cs.header(fig, "Whisper's own confidence is a better guide to its mistakes than the transcript",
+              "How far off a prediction of each clip's word error rate is, on average. Shorter bars are better.",
+              'Example: a clip with 20% of its words wrong that is predicted at 30% is 10 points off.')
+    cs.footer(fig, 'Source: 2,939 LibriSpeech test-other clips from 33 speakers no model saw in training; Whisper base.en. '
+                   'Gradient boosting fitted once\non 148,688 training clips. Black lines: 95% intervals from resampling '
+                   'speakers. They overlap because every method struggles on the same hard\nspeakers; paired tests on '
+                   'the same clips decide the differences (see the report).')
+    cs.save(fig, path)
 
 
 def main(argv=None):

@@ -489,33 +489,42 @@ def fig_importance(imp, source, fig_dir):
 
 
 def fig_triage(practical, fig_dir):
-    import matplotlib.pyplot as plt
+    import chart_style as cs
     sub = practical[practical.model == MODELS[0]]
-    fig, ax = plt.subplots(figsize=(6.5, 4))
-    colours = [OKABE['grey'], OKABE['sky'], OKABE['blue']]
-    order = [c for c in ('reference_text', 'confidence_only', 'hypothesis_all') if c in set(sub.config)]
-    for i, config in enumerate(order):
+    rows = [('reference_text', 'Using the correct transcript (length, word rarity, dictionary coverage)', cs.BLUE),
+            ('confidence_only', "Using only Whisper's confidence and the clip's length", cs.RED),
+            ('hypothesis_all', '+ the words Whisper wrote', cs.RED)]
+    rows = [r for r in rows if r[0] in set(sub.config)]
+    fig, ax = cs.canvas(8.2, 1.0 * len(rows) + 2.3, left=0.15, right=0.5, top=1.0, bottom=1.05)
+    y = 0.0
+    for config, label, colour in rows:
         r = sub[sub.config == config].iloc[0]
-        ax.bar(i, r.triage_precision_top10, color=colours[i % 3],
-               yerr=[[r.triage_precision_top10 - r.triage_ci_low], [r.triage_ci_high - r.triage_precision_top10]],
-               ecolor='black', capsize=3)
-    ax.axhline(0.1, color=OKABE['vermillion'], ls='--', label='random flagging (10%)')
-    ax.set_xticks(range(len(order)))
-    plain = {'reference_text': 'Correct transcript\n(length, rarity, coverage)',
-             'confidence_only': "Whisper's confidence\nand clip length",
-             'hypothesis_all': "Whisper's output,\nconfidence and length"}
-    ax.set_xticklabels([plain[c] for c in order])
-    ax.set_ylabel('Share of flagged clips truly in worst 10%')
-    ax.set_ylim(0, 1)
-    best = sub[sub.config == 'hypothesis_all'].iloc[0].triage_precision_top10
-    ax.set_title(f'Flag the 10% of clips with the highest predicted WER: {best:.0%} of them\n'
-                 f'are truly among the worst 10% (random flagging: 10%)', fontsize=10)
-    fig.text(0.01, -0.04, 'Test-other, 2,939 clips. Bars: 95% intervals from resampling the 33 speakers.',
-             fontsize=7.5, color='#555')
-    ax.legend(fontsize=8)
-    save_figure(fig, 'triage_precision', fig_dir)
-
-
+        v, lo, hi = (r.triage_precision_top10 * 100, r.triage_ci_low * 100, r.triage_ci_high * 100)
+        ax.text(0, y + 0.3, label, fontsize=9.5, color=cs.INK, va='bottom', zorder=5, path_effects=cs.HALO)
+        ax.barh(y, v, height=0.38, color=colour, zorder=2)
+        ax.plot([lo, hi], [y, y], color=cs.INK, lw=0.9, zorder=3)
+        ax.plot([lo, lo, None, hi, hi], [y - 0.07, y + 0.07, None, y - 0.07, y + 0.07], color=cs.INK, lw=0.9, zorder=3)
+        ax.text(hi + 1, y, f'{v:.0f}%', fontsize=10, fontweight='bold', color=cs.INK, va='center')
+        y -= 1.0
+    rnd = float(sub.triage_random_expected.iloc[0]) * 100 if 'triage_random_expected' in sub else 10
+    for yb in np.arange(len(rows)) * -1.0:   # marker across each bar, leaving the labels clear
+        ax.plot([rnd, rnd], [yb - 0.27, yb + 0.27], color=cs.INK, lw=1.2, ls=(0, (2, 1.5)), zorder=4)
+    ax.plot([rnd, rnd], [y + 0.25, y + 0.65], color=cs.INK, lw=1.2, ls=(0, (2, 1.5)), zorder=4)
+    ax.text(rnd + 0.8, y + 0.45, f'Checking clips at random: {rnd:.0f}%', fontsize=8.5, color=cs.INK, va='center',
+            path_effects=cs.HALO)
+    ax.set_ylim(y + 0.2, 0.72)
+    ax.set_xlim(0, 70)
+    ax.set_yticks([])
+    ax.set_xticks(range(0, 71, 10))
+    ax.set_xticklabels([f'{t}%' for t in range(0, 71, 10)])
+    cs.grid(ax, 'x')
+    ax.axvline(0, color=cs.BASELINE, lw=0.8)
+    cs.header(fig, "Whisper's confidence alone finds half of the worst transcripts",
+              'Each method flags the 10% of clips it expects to be worst. Bars: how many of those really are in the worst 10%.')
+    cs.footer(fig, 'Source: 2,939 LibriSpeech test-other clips from 33 speakers, Whisper base.en; gradient boosting '
+                   'trained on train-other-500. Black lines: 95% intervals\nfrom resampling speakers. Because the flagged and '
+                   'the worst groups are the same size, this share is also the share of the worst clips that get caught.')
+    cs.save(fig, fig_dir / 'estimate_triage_precision')
 # ========== SUMMARY ==========
 
 def fmt(x, d=3):

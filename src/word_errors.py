@@ -494,28 +494,53 @@ def _style():
 
 
 def fig_frequency(freq, fig_dir, overall):
-    plt = _style()
-    fig, ax = plt.subplots(figsize=(7.5, 4.3))
+    import chart_style as cs
+    fig, ax = cs.canvas(8.2, 5.4, left=0.55, right=1.25, top=1.15, bottom=1.25)
     main = freq[freq.label != 'OOV'].copy()
-    x = main.lo.to_numpy()
-    ax.errorbar(x, main.rate * 100, yerr=[(main.rate - main.ci_low) * 100,
-                                          (main.ci_high - main.rate) * 100],
-                fmt='o-', color=OKABE[0], capsize=3, label='word error rate (95% speaker-cluster CI)')
+    x = main.lo.to_numpy() + 0.25                      # middle of each half-step band
+    rate = main.rate.to_numpy() * 100
+    ax.fill_between(x, main.ci_low * 100, main.ci_high * 100, color=cs.BLUE_LIGHT, lw=0, alpha=0.6, zorder=2)
+    ax.plot(x, rate, color=cs.BLUE, lw=2.2, zorder=3)
+    ax.scatter(x, rate, s=16, color=cs.BLUE, zorder=4)
+    top = 85
     oov = freq[freq.label == 'OOV']
     if len(oov):
         o = oov.iloc[0]
-        ax.errorbar([x.min() - 0.8], [o.rate * 100],
-                    yerr=[[(o.rate - o.ci_low) * 100], [(o.ci_high - o.rate) * 100]],
-                    fmt='s', color=OKABE[3], capsize=3, label='not in frequency list')
-    ax.axhline(overall * 100, color='grey', ls='--', lw=1, label='all words')
-    ax.set_yscale('log')
-    ax.set_xlabel('word frequency (Zipf scale, wordfreq; 3 = 1 per million, 6 = 1 per thousand words)')
-    ax.set_ylabel('words misrecognised (%)')
-    ax.set_title('Rare words are misrecognised far more often than common words')
-    ax.legend(frameon=False, fontsize=8)
-    _save(fig, 'words_error_vs_frequency', fig_dir)
-
-
+        ax.plot([0.35, 0.35], [o.ci_low * 100, o.ci_high * 100], color=cs.INK, lw=1)
+        ax.scatter([0.35], [o.rate * 100], s=34, color=cs.INK, zorder=4)
+        ax.text(0.55, o.rate * 100, f'Not in the word list at all\n(mostly names): {o.rate:.0%}',
+                color=cs.INK, fontsize=9, va='center')
+        ax.axvline(0.85, color=cs.GRID, lw=0.8)
+    if len(main):
+        ax.text(x[0] + 0.18, rate[0] + 1, f'{rate[0]:.0f}%', color=cs.BLUE, fontsize=9.5, fontweight='bold', va='bottom')
+        ax.text(x[-1] + 0.12, rate[-1], f'{rate[-1]:.1f}%', color=cs.BLUE, fontsize=9.5, fontweight='bold', va='center')
+    ax.axhline(overall * 100, color=cs.TEXT, lw=0.9, ls=(0, (4, 3)), zorder=1)
+    ax.text(8.15, overall * 100, f'All words: {overall:.1%}', fontsize=9, color=cs.TEXT, va='center')
+    # everyday examples placed on the line (Zipf values from wordfreq)
+    examples = [('scullery', 2.2), ('lantern', 3.6), ('window', 4.8), ('said', 6.0), ('the', 7.7)]
+    for word, z in examples:
+        if len(main) >= 2 and x.min() <= z <= x.max():
+            yv = float(np.interp(z, x, rate))
+            ax.annotate(f'"{word}"', (z, yv), xytext=(z + 0.08, yv + (9 if yv > 12 else 15)), fontsize=8.5, color=cs.TEXT,
+                        style='italic', arrowprops=dict(arrowstyle='-', color=cs.MUTED, lw=0.6))
+    ax.set_ylim(0, top)
+    ax.set_yticks(range(0, 81, 20))
+    ax.set_yticklabels([f'{t}%' for t in range(0, 81, 20)])
+    ticks = [1, 2, 3, 4, 5, 6, 7, 8]
+    names = ['1 in\n100m', '1 in\n10m', '1 in\n1m', '1 in\n100,000', '1 in\n10,000', '1 in\n1,000', '1 in\n100', '1 in\n10']
+    ax.set_xticks(ticks)
+    ax.set_xticklabels(names, fontsize=8.5)
+    ax.set_xlim(0.1, 8.1)
+    cs.grid(ax, 'y')
+    ax.axhline(0, color=cs.BASELINE, lw=1)
+    ax.text(0, -0.2, 'How often the word turns up in everyday English  →  more common',
+            transform=ax.transAxes, fontsize=8.5, color=cs.MUTED)
+    cs.header(fig, 'The rarer the word, the more often Whisper gets it wrong',
+              'Share of words Whisper transcribed wrongly, by how common the word is')
+    cs.footer(fig, f'Source: {int(freq.n.sum()):,} words in LibriSpeech train-other-500, transcribed by Whisper base.en. '
+                   'Word frequency from the wordfreq list (Zipf scale,\nwhere each step is ten times more common). '
+                   'Shading: 95% intervals from resampling speakers; most are thinner than the line.')
+    cs.save(fig, fig_dir / 'words_error_vs_frequency')
 def fig_density(dens, fig_dir):
     plt = _style()
     fig, ax = plt.subplots(figsize=(7.5, 4.3))
@@ -600,33 +625,71 @@ def fig_model_deltas(deltas, fig_dir):
     _save(fig, 'words_model_comparison', fig_dir)
 
 
+FOREST_GROUPS = [
+    ('How common and how long the word is', [
+        ('zipf', 'More common word'),
+        ('letters', 'Longer word (more letters)'),
+        ('in_cmudict', 'Word is in the pronunciation dictionary'),
+        ('is_function_word', 'Small grammar word ("the", "of", "and")')]),
+    ('Where the word sits', [
+        ('rel_position', 'Later in the sentence'),
+        ('is_first', 'First word of the sentence'),
+        ('is_last', 'Last word of the sentence'),
+        ('log_n_words', 'Longer sentence')]),
+    ('How easily it sounds like other words', [
+        ('log_density', 'More words that sound almost the same'),
+        ('log_more_frequent_neighbours', '...that are more common than it'),
+        ('homophone_flag', 'Has a homophone ("knight" and "night")'),
+        ('log_homophones', 'Number of homophones'),
+        ('n_variants', 'More than one accepted pronunciation')]),
+]
+
+
 def fig_forest(odds, fig_dir):
-    plt = _style()
-    odds = odds[~odds.term.isin(['const', 'one_homophone_combined'])].iloc[::-1]
-    fig, ax = plt.subplots(figsize=(7.5, 0.35 * len(odds) + 1.5))
-    y = np.arange(len(odds))
-    colors = [OKABE[3] if t in CONFUSABILITY_TERMS else OKABE[0] for t in odds.term]
-    ax.hlines(y, odds.ci_low, odds.ci_high, color=colors)
-    ax.scatter(odds.odds_ratio, y, color=colors, zorder=3)
-    ax.axvline(1, color='black', lw=0.8)
+    import chart_style as cs
+    rows = odds.set_index('term')
+    present = [(g, [(t, l) for t, l in items if t in rows.index]) for g, items in FOREST_GROUPS]
+    present = [(g, items) for g, items in present if items]
+    n_rows = sum(len(items) for _, items in present) + len(present)
+    fig, ax = cs.canvas(8.2, 0.33 * n_rows + 2.3, left=3.2, right=0.4, top=1.25, bottom=1.0)
+    lo_all, hi_all = rows.ci_low.min(), rows.ci_high.max()
+    y = 0
+    for heading, items in present:
+        ax.text(-0.02, y, heading.upper(), transform=ax.get_yaxis_transform(), ha='right', fontsize=8,
+                fontweight='bold', color=cs.MUTED, va='center')
+        y -= 1
+        for term, label in items:
+            r = rows.loc[term]
+            clear = r.ci_low > 1 or r.ci_high < 1
+            colour = (cs.RED if r.odds_ratio > 1 else cs.BLUE) if clear else cs.CONTEXT
+            ax.plot([r.ci_low, r.ci_high], [y, y], color=colour, lw=2.2, solid_capstyle='round', zorder=2)
+            ax.scatter([r.odds_ratio], [y], s=38, color=colour if clear else cs.MUTED, zorder=3,
+                       edgecolor='white', linewidth=0.8)
+            ax.text(-0.02, y, label, transform=ax.get_yaxis_transform(), ha='right', va='center',
+                    fontsize=9.5, color=cs.INK)
+            y -= 1
+    ax.axvline(1, color=cs.TEXT, lw=1, zorder=1)
     ax.set_xscale('log')
-    from matplotlib.ticker import FixedLocator, FormatStrFormatter, NullLocator
-    ticks = [t for t in (0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3) if odds.ci_low.min() * 0.9 <= t <= odds.ci_high.max() * 1.1]
+    from matplotlib.ticker import FixedLocator, NullLocator
+    ticks = [t for t in (0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3) if lo_all * 0.85 <= t <= hi_all * 1.2]
     ax.xaxis.set_major_locator(FixedLocator(ticks))
-    ax.xaxis.set_major_formatter(FormatStrFormatter('%g'))
     ax.xaxis.set_minor_locator(NullLocator())
-    ax.set_yticks(y)
-    ax.set_yticklabels(odds.label)
-    ax.set_xlabel('Odds of a word error, relative (below 1 = safer, above 1 = riskier).\n'
-                  'Per 1 standard deviation, or flag vs no flag; 95% intervals clustered by speaker and by word.')
-    ax.set_title('Word frequency matters most. Among sound-based measures, having more common\n'
-                 'sound-alike words or several pronunciations raises the risk',
-                 fontsize=10, loc='left')
-    ax.text(0.99, 0.02, 'orange = sound-based confusability measures', transform=ax.transAxes, ha='right',
-            color=OKABE[3], fontsize=8)
-    _save(fig, 'words_odds_ratios', fig_dir)
-
-
+    ax.set_xticklabels([f'×{t:g}' for t in ticks])
+    ax.set_xlim(lo_all * 0.85, hi_all * 1.2)
+    ax.set_ylim(y + 0.4, 0.6)
+    ax.set_yticks([])
+    cs.grid(ax, 'x')
+    ax.text(1.04, 1.0, 'more likely to be wrong →', transform=ax.get_xaxis_transform(), ha='left',
+            va='bottom', fontsize=8.5, color=cs.RED)
+    ax.text(0.96, 1.0, '← less likely', transform=ax.get_xaxis_transform(), ha='right', va='bottom',
+            fontsize=8.5, color=cs.BLUE)
+    cs.header(fig, 'How common a word is matters far more than how it sounds',
+              'How each trait changes the odds that Whisper gets a word wrong, with the other traits held equal',
+              'Grey: the effect could be zero. Dot = best estimate, line = 95% range.')
+    cs.footer(fig, 'Source: every word in LibriSpeech train-other-500, Whisper base.en. Logistic regression with all traits '
+                   'together. Measured traits are compared one\nstandard deviation apart (a typical gap between words); '
+                   'yes/no traits compare yes with no. Intervals allow for repeated speakers and repeated words.')
+    cs.save(fig, fig_dir / 'words_odds_ratios')
 def fig_heatmap(matrix, fig_dir):
     plt = _style()
     norm = matrix / np.maximum(matrix.sum(1, keepdims=True), 1)
@@ -658,28 +721,75 @@ def fig_same_sound(dist, fig_dir):
     _save(fig, 'words_same_sound_substitutions', fig_dir)
 
 
+SIMILARITY_ROWS = [
+    ('How often the swapped-in consonant keeps...', [
+        ('keep_manner', 'the same air release', 'p → k'),
+        ('keep_place', 'the same place in the mouth', 'p → m'),
+        ('keep_voicing', 'the voice buzz on or off as before', 'p → s')]),
+    ('How often it changes only...', [
+        ('differ_only_manner', 'the air release', 't → s'),
+        ('differ_only_place', 'the place in the mouth', 'p → t'),
+        ('differ_only_voicing', 'the voice buzz', 'p → b')]),
+    ('', [('differ_in_exactly_one', 'Changes exactly one of the three', '')]),
+]
+
+
 def fig_similarity(sim, fig_dir):
-    plt = _style()
-    names = list(sim.property)
-    fig, ax = plt.subplots(figsize=(8, 4.3))
-    x = np.arange(len(names))
-    ax.bar(x - 0.2, sim.observed * 100, 0.4, color=OKABE[0], label='observed',
-           yerr=[(sim.observed - sim.obs_ci_low) * 100, (sim.obs_ci_high - sim.observed) * 100],
-           capsize=3)
-    ax.bar(x + 0.2, sim.chance * 100, 0.4, color=OKABE[1], label='expected by chance',
-           yerr=[(sim.chance - sim.chance_ci_low) * 100, (sim.chance_ci_high - sim.chance) * 100],
-           capsize=3)
-    ax.set_xticks(x)
-    ax.set_xticklabels([n.replace('_', '\n') for n in names], fontsize=8)
-    ax.set_ylabel('consonant substitutions (%)')
+    import chart_style as cs
     s = sim.set_index('property')
-    above = [n.replace('keep_', '') for n in ('keep_manner', 'keep_place', 'keep_voicing') if s.loc[n].diff_ci_low > 0]
-    ax.set_title('Substituted consonants keep ' + (' and '.join(above) if above else 'no property') +
-                 ' more often than chance')
-    ax.legend(frameon=False)
-    _save(fig, 'words_similarity_vs_chance', fig_dir)
-
-
+    groups = [(g, [r for r in rows if r[0] in s.index]) for g, rows in SIMILARITY_ROWS]
+    groups = [(g, rows) for g, rows in groups if rows]
+    n_rows = sum(len(r) for _, r in groups) + sum(1 for g, _ in groups if g)
+    fig, ax = cs.canvas(8.2, 0.42 * n_rows + 2.9, left=3.3, right=0.6, top=1.55, bottom=1.05)
+    y = 0
+    first = True
+    for heading, rows in groups:
+        if heading:
+            ax.text(-0.02, y, heading.upper(), transform=ax.get_yaxis_transform(), ha='right', va='center',
+                    fontsize=8, fontweight='bold', color=cs.MUTED)
+            y -= 1
+        for prop, label, example in rows:
+            r = s.loc[prop]
+            obs, ch = r.observed * 100, r.chance * 100
+            highlight = prop == 'differ_only_voicing'
+            colour = cs.RED if highlight else cs.BLUE
+            ax.plot([ch, obs], [y, y], color=cs.GRID if not highlight else cs.RED_LIGHT, lw=3, zorder=1,
+                    solid_capstyle='butt')
+            ax.scatter([ch], [y], s=46, facecolor='white', edgecolor=cs.MUTED, linewidth=1.3, zorder=2)
+            ax.scatter([obs], [y], s=52, color=colour, zorder=3)
+            ax.plot([r.obs_ci_low * 100, r.obs_ci_high * 100], [y, y], color=cs.INK, lw=0.8, zorder=4)
+            ax.plot([r.chance_ci_low * 100, r.chance_ci_high * 100], [y, y], color=cs.INK, lw=0.8, zorder=4)
+            ax.text(-0.02, y, label + (f'   {example}' if example else ''), transform=ax.get_yaxis_transform(),
+                    ha='right', va='center', fontsize=9.5, color=cs.INK)
+            right = obs > ch
+            ax.text(obs + (1.2 if right else -1.2), y, f'{obs:.0f}%', ha='left' if right else 'right', va='center',
+                    fontsize=9, fontweight='bold', color=colour)
+            if first:
+                ax.annotate('Whisper', (obs, y), xytext=(obs, y + 0.62), ha='center', fontsize=8.5, color=cs.BLUE)
+                ax.annotate('if swaps were random', (ch, y), xytext=(ch, y + 0.62), ha='center', fontsize=8.5,
+                            color=cs.MUTED)
+                first = False
+            if abs(obs - ch) < 1:
+                ax.text(obs - 5.8, y, 'same as random', ha='right', va='center', fontsize=8.5, color=cs.MUTED)
+            if highlight and ch > 0:
+                ax.text(obs + 5, y, f'{obs / ch:.0f} times the random rate', va='center', fontsize=8.5, color=cs.RED)
+            y -= 1
+        y -= 0.3
+    ax.set_xlim(0, 55)
+    ax.set_ylim(y + 0.5, 1.0)
+    ax.set_yticks([])
+    ax.set_xticks(range(0, 51, 10))
+    ax.set_xticklabels([f'{t}%' for t in range(0, 51, 10)])
+    cs.grid(ax, 'x')
+    n = int(s.n_events.iloc[0]) if 'n_events' in s else 0
+    cs.header(fig, 'When Whisper mishears a consonant, it usually picks a close relative',
+              'Share of consonant swaps with each property, compared with what random swaps would give',
+              'Every consonant has three traits: where in the mouth it is made (lips, teeth, throat), how the air\n'
+              'comes out (a pop like p, a hiss like s, a hum like m), and whether the voice buzzes (b) or not (p).')
+    cs.footer(fig, f'Source: {n:,} consonant swaps by Whisper base.en in LibriSpeech train-other-500, from aligned pronunciations. '
+                   'Random rate: swaps drawn\nfrom the same mix of consonants. Black lines on the dots: 95% intervals '
+                   'from resampling speakers (most are too narrow to see).')
+    cs.save(fig, fig_dir / 'words_similarity_vs_chance')
 CONFUSABILITY_TERMS = {'log_density', 'log_more_frequent_neighbours', 'homophone_flag',
                        'log_homophones', 'n_variants'}
 

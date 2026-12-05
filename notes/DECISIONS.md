@@ -98,3 +98,11 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 ## D15. Reproduction check
 - Parent: D7. Kind: verification. Status: passed.
 - `make reproduce` ran end to end in a clean checkout of 73d00e6 (1 h 50 min, 8 threads). Q1 CV and test results identical to study_v1; word model comparisons, Q3 predictions and Q4 tables identical (float noise at the 1e-12 level only). Differences: run times, and the hand-written section of the Q3 summary, which has since been removed from the committed file.
+
+## D16. Report figures restyled for general readers
+- Parent: D12. Kind: presentation. Status: adopted.
+- Why: the seven README figures were accurate but written for statisticians (MAE, Zipf, log(1 + neighbours), Spearman, log axes, 0 to 1 shares) and looked machine-made: centred slogan titles, a different bright colour per bar, legend boxes, capped error bars, bracketed notes on every bar.
+- Change: one shared style (src/chart_style.py) taken from newsroom and statistics-office practice (Datawrapper's guidance on text in charts, the ONS chart specification): left-aligned plain-English title stating the finding, a grey line saying exactly what is measured, labels next to the data instead of legends, light gridlines in one direction, no ticks or boxes, grey for context and one strong colour, and a source line that keeps the technical detail. Blue means "needs the correct transcript" and red "uses only Whisper's output" wherever that split appears. Axes now read in real units (percentages, "1 in 10,000 words", "x1.5 the odds", error rates on the stretched agreement axes), the odds-ratio chart groups traits and greys out effects whose interval includes 1, and the consonant chart compares Whisper with random swaps row by row with examples. No numbers or intervals were dropped. The result tables are unchanged; only drawing code changed.
+- New: src/redraw_figures.py and `make figures` redraw all seven from committed tables in seconds.
+- Rejected: keeping log y-axes on the frequency chart (hard for general readers; the endpoints are labelled instead); copying a publication's branding.
+- Who: Sushmit. Branch: figures/approachable. Evidence: results/figures/*.png.
