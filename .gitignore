@@ -58,3 +58,6 @@ results/visualizations/**/*.svg
 results/visualizations/**/speaker_metrics.csv
 results/visualizations/**/prediction_density_bins.csv
 results/experiments/**/cv_speaker_metrics.csv
+
+# Derived per-word tables (large, rebuildable)
+data/derived/

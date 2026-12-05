@@ -1,0 +1,4 @@
+model,clips,speakers,tokens,error_count_mismatches,word_count_mismatches
+tiny.en,2939,33,52882,0,0
+base.en,2939,33,52882,0,0
+small.en,2939,33,52882,0,0
