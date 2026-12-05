@@ -603,15 +603,19 @@ def fig_forest(odds, fig_dir):
     ax.scatter(odds.odds_ratio, y, color=colors, zorder=3)
     ax.axvline(1, color='black', lw=0.8)
     ax.set_xscale('log')
+    from matplotlib.ticker import FixedLocator, FormatStrFormatter, NullLocator
+    ticks = [t for t in (0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3) if odds.ci_low.min() * 0.9 <= t <= odds.ci_high.max() * 1.1]
+    ax.xaxis.set_major_locator(FixedLocator(ticks))
+    ax.xaxis.set_major_formatter(FormatStrFormatter('%g'))
+    ax.xaxis.set_minor_locator(NullLocator())
     ax.set_yticks(y)
     ax.set_yticklabels(odds.label)
-    ax.set_xlabel('odds ratio of a word error (per 1 SD, or flag vs no flag); 95% CI, cluster-robust by speaker')
-    hit = [FEATURE_LABELS[t] for t in odds.term if t in CONFUSABILITY_TERMS and
-           (odds.set_index('term').loc[t].ci_low > 1 or odds.set_index('term').loc[t].ci_high < 1)]
-    import textwrap
-    ax.set_title(chr(10).join(textwrap.wrap('Confusability terms whose CI excludes 1: ' + (', '.join(hit) if hit else 'none'), 70)),
-                 fontsize=10)
-    ax.text(0.99, 0.02, 'orange = confusability terms', transform=ax.transAxes, ha='right',
+    ax.set_xlabel('Odds of a word error, relative (below 1 = safer, above 1 = riskier).\n'
+                  'Per 1 standard deviation, or flag vs no flag; 95% intervals clustered by speaker.')
+    ax.set_title('Word frequency matters most. Among sound-based measures, having more common\n'
+                 'sound-alike words, a homophone or several pronunciations raises the risk',
+                 fontsize=10, loc='left')
+    ax.text(0.99, 0.02, 'orange = sound-based confusability measures', transform=ax.transAxes, ha='right',
             color=OKABE[3], fontsize=8)
     _save(fig, 'words_odds_ratios', fig_dir)
 

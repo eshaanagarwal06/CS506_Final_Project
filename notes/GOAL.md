@@ -11,9 +11,9 @@ Turn the CS506 project into a coherent study with an answer worth reporting, by 
 3. Practical: can WER be estimated without the reference transcript, from Whisper's own output and confidence? How does that compare with the reference-text features?
 4. Generality: are the same clips and words hard for Whisper tiny.en, base.en and small.en?
 
-## Current task
+## Status (2026-12-05)
 
-See the task list in the session. Phase order: fixes, GPU transcription of test-other, sentence study, word study, reference-free estimation, cross-model, report.
+All four questions have results (D8 to D11) and the README is written as the report (D12). Remaining: a fresh review, fixes, and the team's presentation video link.
 
 ## Done means
 

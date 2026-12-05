@@ -497,12 +497,17 @@ def fig_triage(practical, fig_dir):
                ecolor='black', capsize=3)
     ax.axhline(0.1, color=OKABE['vermillion'], ls='--', label='random flagging (10%)')
     ax.set_xticks(range(len(order)))
-    ax.set_xticklabels(order)
+    plain = {'reference_text': 'Correct transcript\n(length, rarity, coverage)',
+             'confidence_only': "Whisper's confidence\nand clip length",
+             'hypothesis_all': "Whisper's output,\nconfidence and length"}
+    ax.set_xticklabels([plain[c] for c in order])
     ax.set_ylabel('Share of flagged clips truly in worst 10%')
     ax.set_ylim(0, 1)
     best = sub[sub.config == 'hypothesis_all'].iloc[0].triage_precision_top10
-    ax.set_title(f'Flagging the 10% highest predicted WER catches {best:.0%} true worst clips\n'
-                 f'(random: 10%; test-other; bars show 95% speaker-bootstrap interval)', fontsize=10)
+    ax.set_title(f'Flag the 10% of clips with the highest predicted WER: {best:.0%} of them\n'
+                 f'are truly among the worst 10% (random flagging: 10%)', fontsize=10)
+    fig.text(0.01, -0.04, 'Test-other, 2,939 clips. Bars: 95% intervals from resampling the 33 speakers.',
+             fontsize=7.5, color='#555')
     ax.legend(fontsize=8)
     save_figure(fig, 'triage_precision', fig_dir)
 

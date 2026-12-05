@@ -50,3 +50,30 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Independent test-other (2,939 clips, 33 speakers): primary comparison delta MAE 0.00006, 95% CI -0.00165 to 0.00191, sign-flip p = 0.95. Text beats the median by 10.0%, coverage adds 3.8%.
 - Note: test-other is harder than train-other-500 (mean clip WER 13.4% vs 7.5%), so on the test set the mean constant beats the median constant.
 - Evidence: results/experiments/study_v1/, results/visualizations/study_v1/.
+
+## D9. Q2 outcome, and the word-identity check
+- Parent: D1. Kind: result. Status: recorded.
+- Result: frequency dominates (2.7% error for Zipf 6+ words, 35.6% below Zipf 3). With frequency, length, dictionary status, function-word status and position controlled, more-frequent neighbours (OR 1.13 per SD), having a homophone (1.29) and pronunciation variants (1.18) raise error odds; plain neighbour count does not (1.02, CI includes 1). Consonant swaps keep manner (42% vs 23% chance) and place (43% vs 29%); 25% differ only in voicing (6% chance). 9% of substitutions are same-sound.
+- Check added: with speaker-grouped folds, sound identity (S) appeared to add 1.1% log-loss beyond confusability (C). Word-type-grouped folds (unseen words) cut that to 0.2% with an interval including 0, while C kept 1.3% (interval excludes 0). Reading: the S gain was per-word memorisation, so the report states sound identity adds nothing detectable.
+- Rejected: reporting the speaker-grouped S gain as a phonetic effect (confounded by word identity); neighbour search over all pronunciations (noisier for names; first pronunciation kept, variants counted separately).
+- Who: Sonnet helper built src/word_errors.py; Claude verified totals, frequency bands and neighbour counts by brute force (one off-by-one explained by the lexicon excluding the key "nights'"). Branch: analysis/word-errors (merged).
+- Evidence: results/words/SUMMARY.md, results/figures/words_*.
+
+## D10. Q3 outcome
+- Parent: D1. Kind: result. Status: recorded.
+- Result on test-other (HGB, MAE): median 0.121, reference-text features 0.104, confidence and length only 0.094, Whisper output plus confidence and length 0.091, both together 0.079. Reference-free beats reference-text by 0.013 (95% CI 0.007 to 0.020, sign-flip p = 0.0002). Triage: top 10% predicted catches 50% true worst 10% (reference text 37%, random 10%). Speaker-level correlation 0.92. Models underpredict test-other's mean (10.9% vs 13.4%).
+- Choices: hypothesis features read only predicted_text, avg_logprob and audio_seconds (checked by reading the code); the reference-text configuration reuses Q1's text_coverage set and reproduces Q1's test MAE exactly (0.10436), which confirms the same clips and fitting.
+- Rejected: word-level confidence (not stored by the collector; would need re-transcription); processing time as a feature (machine-dependent).
+- Who: Sonnet helper built src/estimate_wer.py; Claude checked the feature allowlist, reran tests and cross-checked the shared configuration against Q1. Branch: analysis/estimate-wer (merged).
+- Evidence: results/estimation/, results/figures/estimate_*.
+
+## D11. Q4 outcome
+- Parent: D6. Kind: result. Status: recorded. D6 transcription finished.
+- Result: corpus WER tiny.en 14.5%, base.en 10.7%, small.en 7.3% on the same clips. base.en has 26% fewer errors than tiny.en (33 of 33 speakers improve), small.en 32% fewer than base.en (32 of 33). Clip Spearman 0.62 to 0.74, speaker Spearman 0.89 to 0.93, worst-10% overlap 49% to 62% (chance 10%). Word logit effects nearly identical across sizes. The Q3 estimator transfers (beats the constant on tiny.en and small.en); the reference-text predictor does not beat the constant on small.en.
+- Rejected: medium.en (much slower to transcribe; a fourth point on the same curve was not needed to answer the question).
+- Who: Claude (src/cross_model.py) and Sonnet helper (src/word_cross_model.py). Evidence: results/cross_model/, results/figures/cross_model_*, results/figures/words_cross_model_*.
+
+## D12. Report layout
+- Parent: D1. Kind: presentation. Status: adopted.
+- Why: graders read the README first. It now leads with the four answers and one summary figure (src/report_figures.py: all clip predictors on the same test clips, speaker-bootstrap intervals), then data, methods, results per question, limitations and reproduction. Eshaan's runbook moved to docs/RUNBOOK.md unchanged; the November report to docs/NOVEMBER_CHECKIN.md.
+- Rejected: keeping the runbook at the top of the README (the CS506 report needs results first); a separate PDF report (duplicates the README).
