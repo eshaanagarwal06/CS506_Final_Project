@@ -475,7 +475,8 @@ def similarity_vs_chance(pair_counts):
 def _save(fig, name, fig_dir):
     fig_dir.mkdir(parents=True, exist_ok=True)
     for ext in ('png', 'svg'):
-        fig.savefig(fig_dir / f'{name}.{ext}', dpi=150, bbox_inches='tight')
+        fig.savefig(fig_dir / f'{name}.{ext}', dpi=150, bbox_inches='tight',
+                    metadata={'Date': None} if ext == 'svg' else None)
     import matplotlib.pyplot as plt
     plt.close(fig)
 
@@ -686,7 +687,7 @@ S_FEATURES = ['n_phones', 'n_syllables'] + ['ph_' + p for p in PHONEMES] + \
     ['manner_' + m for m in MANNERS]
 FEATURE_LABELS = {
     'zipf': 'word frequency (Zipf)', 'letters': 'letters', 'in_cmudict': 'in pronunciation dictionary',
-    'is_function_word': 'function word', 'rel_position': 'position in sentence (0 to 1)',
+    'is_function_word': 'stop word', 'rel_position': 'position in sentence (0 to 1)',
     'is_first': 'first word', 'is_last': 'last word', 'log_n_words': 'log sentence length',
     'log_density': 'log(1 + neighbours)', 'log_more_frequent_neighbours': 'log(1 + more frequent neighbours)',
     'homophone_flag': 'has a homophone', 'log_homophones': 'log(1 + homophones)',
@@ -942,8 +943,8 @@ def descriptives(words, out_dir, fig_dir):
     specs = {
         'dictionary_source': pd.Categorical(np.where(words['in_cmudict'] == 1, 'in dictionary', 'g2p guess'),
                                             categories=['in dictionary', 'g2p guess']),
-        'word_class': pd.Categorical(np.where(words['is_function_word'] == 1, 'function word', 'content word'),
-                                     categories=['function word', 'content word']),
+        'word_class': pd.Categorical(np.where(words['is_function_word'] == 1, 'stop word', 'other word'),
+                                     categories=['stop word', 'other word']),
         'homophone': pd.Categorical(np.where(words['homophones'] > 0, 'has homophone', 'no homophone'),
                                     categories=['has homophone', 'no homophone']),
         'letters': letters,
@@ -1042,10 +1043,11 @@ def findings(ctx):
     sim = ctx['sim'].set_index('property')
     out.append(f"- Consonant substitutions keep manner {100 * sim.loc['keep_manner'].observed:.0f}% of the time "
                f"(chance {100 * sim.loc['keep_manner'].chance:.0f}%) and place {100 * sim.loc['keep_place'].observed:.0f}% "
-               f"(chance {100 * sim.loc['keep_place'].chance:.0f}%); voicing is kept no more than chance, and "
+               f"(chance {100 * sim.loc['keep_place'].chance:.0f}%); voicing is kept {100 * sim.loc['keep_voicing'].observed:.0f}% "
+               f"(chance {100 * sim.loc['keep_voicing'].chance:.0f}%), and "
                f"{100 * sim.loc['differ_only_voicing'].observed:.0f}% differ in voicing alone (chance {100 * sim.loc['differ_only_voicing'].chance:.0f}%).")
-    out.append('- Many of the highest-error words are spelling or transcription conventions (for example mamma/mama, katy/katie, '
-               "'em/them), which count as errors but are not acoustic mistakes; treat the per-word top lists with that in mind.")
+    out.append('- Some of the highest-error words may be spelling or transcription conventions rather than acoustic '
+               'mistakes; check top30_error_words.csv and top30_same_sound_substitutions.csv before reading them as hard words.')
     return out
 
 
@@ -1177,8 +1179,7 @@ def write_summary(path, ctx):
               '', '## Run', '',
               f"- Command: `{r['command']}`", f"- Run time: {r['minutes']:.1f} minutes (wall clock) for the speaker-grouped analysis."]
     if 'type_cv_minutes' in r:
-        lines.append(f"- The word-type-grouped CV was added in a second run with `--reuse-table --reuse-models`: "
-                     f"{r['type_cv_minutes']:.1f} minutes.")
+        lines.append(f"- Word-type-grouped CV: {r['type_cv_minutes']:.1f} minutes.")
     lines.append('')
     Path(path).write_text('\n'.join(lines), encoding='utf-8')
 

@@ -43,7 +43,10 @@ REAL_PROCESSED := $(SMOKE_PROCESSED_DIR)/real_sample.csv.gz
 
 help:
 	@printf '%s\n' 'CS506 WER pipeline (default: help; no data collection)' \
-	  '  make setup                 Install dependencies and NLTK resources' \
+	  '  make setup                 Install dependencies' \
+	  '  make test                  Compile and run all unit tests' \
+	  '  make reproduce             Rebuild every reported study result on CPU from data/release (about 1.5 h)' \
+	  '  make summary-figure        Rebuild the README summary figure from committed predictions (seconds)' \
 	  '  make check                 Check environment, compile, run all tests' \
 	  '  make smoke                 Small synthetic raw-to-dashboard test (no network/audio)' \
 	  '  make smoke SMOKE_RAW=/path/to/legacy.csv SMOKE_ID=prelim  Existing preliminary data' \
@@ -53,7 +56,7 @@ help:
 	  '  Final stages: collect-train collect-test collect preprocess validate features cv fit evaluate visualize verify' \
 	  '  All final stages require CONFIRM_FINAL=1 and execute missing prerequisites.' \
 	  '  Variables: PYTHON, TORCH_SPEC, TORCH_INDEX, DATA_ID, RUN_ID, N_JOBS, THREADS, SMOKE_ID, SMOKE_DEVICE, SMOKE_LIMIT, SMOKE_RAW.' \
-	  '  Use a fresh SMOKE_ID for each pipeline smoke test; see README for recovery.'
+	  '  Use a fresh SMOKE_ID for each pipeline smoke test; see docs/RUNBOOK.md for recovery.'
 
 setup:
 	@$(PYTHON) -c 'import sys; assert sys.version_info[:2] in ((3,12),(3,13),(3,14)), "Use Python 3.12 (reference) or an already working 3.13/3.14 environment"'
@@ -192,7 +195,7 @@ REL_TEST := $(REL_PROCESSED)/test-other_base.en_processed.csv.gz
 STUDY_RUN := results/experiments/$(REPRO_ID)
 STUDY_VIZ := results/visualizations/$(REPRO_ID)
 
-.PHONY: reproduce reproduce-data reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary
+.PHONY: reproduce reproduce-data reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary summary-figure
 
 reproduce: reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary
 	@echo 'Reproduction complete. git status / git diff shows any difference from the committed results.'
@@ -219,3 +222,7 @@ reproduce-cross-model: reproduce-data
 
 reproduce-summary: reproduce-sentences reproduce-estimation
 	$(PYTHON) src/report_figures.py --q1-predictions "$(STUDY_RUN)/test_predictions.csv.gz" --q3-predictions results/estimation/test_predictions.csv.gz
+
+# Summary figure from the committed frozen run (study_v1) and estimation predictions; no model fitting.
+summary-figure:
+	$(PYTHON) src/report_figures.py
