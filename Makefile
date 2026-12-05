@@ -60,9 +60,9 @@ setup:
 	@command -v ffmpeg >/dev/null || echo 'FFmpeg not found (recommended for Whisper file input; this collector uses soundfile arrays).'
 	@$(PYTHON) -c 'import torch' || $(PYTHON) -m pip install "$(TORCH_SPEC)" $(if $(TORCH_INDEX),--index-url "$(TORCH_INDEX)")
 	$(PYTHON) -m pip install -r requirements.txt
-	$(MAKE) nltk
 	$(MAKE) verify-env
 
+# Optional: the pipeline no longer needs NLTK data files (see load_g2p in preprocess_data.py).
 nltk:
 	$(PYTHON) -m nltk.downloader -q cmudict averaged_perceptron_tagger averaged_perceptron_tagger_eng
 
@@ -71,7 +71,7 @@ verify-env:
 	@command -v ffmpeg >/dev/null || echo 'FFmpeg not found; checking the actual soundfile decoder instead.'
 	$(PYTHON) -m pip check
 	$(PYTHON) -c 'from importlib.metadata import version; from packaging.requirements import Requirement; from pathlib import Path; requirements=[Requirement(line.strip()) for line in Path("requirements.txt").read_text().splitlines() if line.strip() and not line.startswith("#")]; wrong=[str(r) for r in requirements if version(r.name) not in r.specifier]; assert not wrong, f"Dependency versions differ: {wrong}"'
-	$(PYTHON) -c 'import io, torch, whisper, datasets, soundfile, numpy as np, nltk, jiwer, cmudict, sklearn, pandas, matplotlib, plotly, joblib, threadpoolctl; from datasets import Audio; Audio(decode=False); [nltk.data.find(p) for p in ("corpora/cmudict", "taggers/averaged_perceptron_tagger", "taggers/averaged_perceptron_tagger_eng")]; assert torch.from_numpy(np.ones(2,dtype=np.float32)).sum().item()==2; print("PyTorch:", torch.__version__, "CUDA:", torch.cuda.is_available()); buf=io.BytesIO(); soundfile.write(buf,np.zeros(160,dtype=np.float32),16000,format="FLAC"); buf.seek(0); audio,rate=soundfile.read(buf,dtype="float32"); assert rate==16000 and len(audio)==160; print("FLAC decoder:", soundfile.__libsndfile_version__)'
+	$(PYTHON) -c 'import io, torch, whisper, datasets, soundfile, numpy as np, nltk, jiwer, cmudict, sklearn, pandas, matplotlib, plotly, joblib, threadpoolctl; from datasets import Audio; Audio(decode=False); assert torch.from_numpy(np.ones(2,dtype=np.float32)).sum().item()==2; print("PyTorch:", torch.__version__, "CUDA:", torch.cuda.is_available()); buf=io.BytesIO(); soundfile.write(buf,np.zeros(160,dtype=np.float32),16000,format="FLAC"); buf.seek(0); audio,rate=soundfile.read(buf,dtype="float32"); assert rate==16000 and len(audio)==160; print("FLAC decoder:", soundfile.__libsndfile_version__)'
 	$(PYTHON) -c 'import sys; sys.path.insert(0,"src"); from preprocess_data import pronounce_word, VALID_PHONEMES; phones, source = pronounce_word("blorfington"); assert source == "g2p" and phones and set(phones)<=VALID_PHONEMES, (phones,source); print("Actual G2P inference:", phones)'
 
 verify-cuda:
