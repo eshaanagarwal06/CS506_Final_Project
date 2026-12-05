@@ -620,7 +620,7 @@ def fig_forest(odds, fig_dir):
     ax.set_xlabel('Odds of a word error, relative (below 1 = safer, above 1 = riskier).\n'
                   'Per 1 standard deviation, or flag vs no flag; 95% intervals clustered by speaker and by word.')
     ax.set_title('Word frequency matters most. Among sound-based measures, having more common\n'
-                 'sound-alike words, a homophone or several pronunciations raises the risk',
+                 'sound-alike words or several pronunciations raises the risk',
                  fontsize=10, loc='left')
     ax.text(0.99, 0.02, 'orange = sound-based confusability measures', transform=ax.transAxes, ha='right',
             color=OKABE[3], fontsize=8)

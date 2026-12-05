@@ -86,3 +86,15 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Also corrected: README said the new collector "fixes" the sampler seed; both runs seed per clip, with different formulas (legacy 506 + SHA-256 of the id; new SHA-256 of "42:id"). That matters only on clips where Whisper falls back to sampling.
 - Rejected: matching the legacy seed formula too (would change transcripts on fallback clips and force re-scoring the frozen Q1 test for no expected gain); disclosing without re-transcribing (the GPU fix took 35 minutes).
 - Who: reviewer found it; Claude verified and fixed. Branch: fix/confidence-weighting. Evidence: data/release/*.metadata.json (confidence field), results/estimation/.
+
+## D14. Q2 claims narrowed after review round 2 (N1, N2)
+- Parent: D9. Kind: result revision. Status: adopted. Supersedes D9's reading that sound identity adds nothing while confusability does.
+- N1: only sound identity on top of confusability had been tested. Added the reverse (L+S -> L+C+S) and reran the full word study (33 minutes). On unseen words (word-type folds, boosting): confusability alone +1.3% log-loss, sound identity alone +1.2% (both intervals exclude 0); each adds nothing detectable beyond the other (+0.3% and +0.2%, intervals include 0). Reading: sound-based information helps a little; the two descriptions are interchangeable and the data cannot pick one.
+- N2: logit intervals were clustered by speaker only, although word properties repeat across every token of a word. Now two-way (speaker and word type). Still clear: more-frequent neighbours OR 1.13 (1.05 to 1.23), pronunciation variants 1.18 (1.08 to 1.28). No longer established: having a homophone (combined one-homophone effect 1.22, 1.00 to 1.50) and stop-word status (1.17, 0.98 to 1.40). Q4 per-model logits refitted the same way; frequency and more-frequent neighbours hold for all three sizes.
+- Minor (N3, N4 and nitpicks): stable SVG ids; Q3 ridge caveat in README; speaker-overlap check in cross_model.transfer; provenance wording; several README numbers corrected.
+- Rejected: keeping speaker-only intervals (understate uncertainty for per-word properties); a word-type-by-speaker bootstrap for the CV deltas (disclosed as a limitation instead; time).
+- Process: on the user's instruction there is no third review round; these fixes were checked by tests and by rerunning, not by a new reviewer.
+
+## D15. Reproduction check
+- Parent: D7. Kind: verification. Status: passed.
+- `make reproduce` ran end to end in a clean checkout of 73d00e6 (1 h 50 min, 8 threads). Q1 CV and test results identical to study_v1; word model comparisons, Q3 predictions and Q4 tables identical (float noise at the 1e-12 level only). Differences: run times, and the hand-written section of the Q3 summary, which has since been removed from the committed file.
