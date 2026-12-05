@@ -4,6 +4,27 @@ CS506 final project. We study the errors of OpenAI's Whisper speech recognizer o
 
 **Presentation video:** link to be added.
 
+## How to build and run
+
+You need Python 3.12 and GNU make. From the repository root:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows Git Bash: source .venv/Scripts/activate
+make setup TORCH_INDEX=https://download.pytorch.org/whl/cpu   # installs every dependency, then checks the environment
+make test                        # 135 unit tests, about a minute
+make figures                     # redraws the report figures from the committed results, seconds
+make reproduce                   # rebuilds every reported result from data/release on CPU, about 1.5 hours
+```
+
+`make setup` installs PyTorch (the CPU build with the line above; leave out `TORCH_INDEX` for a GPU build) and the pinned packages in `requirements.txt`, then checks that each one imports and works. `make help` lists every target. On Windows, run the same commands from Git Bash with `mingw32-make` or any GNU make.
+
+`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`. Importing the g2p-en package may print NLTK download warnings when its data is missing; they are harmless, because the code does not use that data. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+**Supported environments.** Python 3.12 on Linux (Ubuntu, in the GitHub workflow) and on Windows 11 (Git Bash with GNU make). `make setup` also accepts a working Python 3.13 or 3.14 environment. macOS has not been tested. Everything reported here runs on a CPU; only re-transcribing audio needs an NVIDIA GPU with CUDA. FFmpeg is optional.
+
+**Testing.** `make test` compiles the code and runs the unit tests. `make check` also verifies the installed environment, and `make smoke` runs the pipeline end to end on a small synthetic dataset. The GitHub workflow in `.github/workflows/ci.yml` runs `make setup`, `make check` and `make smoke` on every push and pull request.
+
 ![Summary of clip-level prediction](results/figures/summary_clip_prediction.png)
 
 ## The short answer
@@ -133,20 +154,6 @@ Details: [`results/cross_model/`](results/cross_model/), including [`WORDS_SUMMA
 - **Word-type intervals.** In the word-type-grouped test, intervals resample word types but not speakers, so they are a little too narrow. The lower end of the confusability gain is close to zero.
 - **Association, not cause.** The word-level effects are associations. Neighbour counts and word length are strongly related, which is why we report the gradient-boosting checks alongside the logistic model.
 
-## How to reproduce
-
-Python 3.12, from the repository root:
-
-```bash
-python -m venv .venv && source .venv/bin/activate   # Windows Git Bash: source .venv/Scripts/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements.txt
-make test          # 134 unit tests, about a minute
-make reproduce     # every reported result from data/release, CPU only, about 1.5 hours
-```
-
-`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`, and `make summary-figure` redraws the top figure from committed predictions in seconds. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Importing the g2p-en package may print NLTK download warnings when its data is missing; they are harmless, because the code does not use that data. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
-
 ## What is where
 
 | Path | Contents |
@@ -158,11 +165,20 @@ make reproduce     # every reported result from data/release, CPU only, about 1.
 | `src/estimate_wer.py` | Q3: reference-free WER estimation |
 | `src/cross_model.py`, `src/word_cross_model.py` | Q4: clip-level and word-level comparison of model sizes |
 | `src/report_figures.py` | The summary figure at the top of this page |
+| `src/chart_style.py`, `src/redraw_figures.py` | Shared chart style; redraws every report figure from the result tables (`make figures`) |
 | `data/release/` | All Whisper transcripts used in the study, with provenance |
 | `results/` | Tables, summaries and figures for every question |
 | `tests/` | Unit tests |
 | `notes/DECISIONS.md` | Log of design decisions and the alternatives rejected |
 | `docs/` | The pipeline runbook and the November check-in archive |
+
+## How to contribute
+
+1. Make a branch for each change, and keep `data/release/` unchanged. New data goes under a new `DATA_ID`.
+2. Run `make test` before you push. The GitHub workflow must pass on your pull request.
+3. If a change moves any reported number, rerun the matching `make reproduce-...` target and commit the new results together with the code.
+4. Record why in `notes/DECISIONS.md`, including the options you rejected.
+5. Open a pull request that says what changed and why.
 
 ## Project history
 
