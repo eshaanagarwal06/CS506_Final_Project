@@ -20,7 +20,7 @@ import pandas as pd
 from scipy.stats import pearsonr, spearmanr
 
 import features
-from experiments import make_model, predict_wer, regression_metrics
+from experiments import make_model, predict_wer, regression_metrics, require_disjoint
 from preprocess_data import add_phonemes, read_csv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -135,6 +135,7 @@ def transfer(frames, train_processed):
     model = make_model('hist_gradient_boosting').fit(X_train[columns], train.metadata.wer)
     base = frames['base.en'].reset_index()
     test = features.prepare_dataset(add_phonemes(base))
+    require_disjoint(train.metadata, test.metadata)  # no test speaker or clip in training
     X_test = features.transform_features(test, np.arange(len(test.fixed)), state)
     predicted = pd.Series(predict_wer(model, X_test[columns]), index=test.metadata.audio_id)
     median = float(np.median(train.metadata.wer))

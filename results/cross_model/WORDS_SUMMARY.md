@@ -14,14 +14,14 @@ Error rate for rare words (Zipf below 3) against common words (Zipf 6 and above)
 
 ## Which word properties matter (logit, L+C specification)
 
-Same specification as the train-other-500 study: frequency, letters, dictionary status, stop word, position, plus neighbours, more frequent neighbours, homophones and pronunciation variants. Standard errors are clustered by speaker, and there are only 33 speakers, so the intervals are rough.
+Same specification as the train-other-500 study: frequency, letters, dictionary status, stop word, position, plus neighbours, more frequent neighbours, homophones and pronunciation variants. Standard errors are clustered by speaker and word type, and there are only 33 speakers, so the intervals are rough.
 
-- word frequency (Zipf): tiny.en 0.33 (0.29 to 0.38); base.en 0.31 (0.26 to 0.36); small.en 0.30 (0.26 to 0.35).
-- letters: tiny.en 0.63 (0.58 to 0.69); base.en 0.59 (0.52 to 0.67); small.en 0.55 (0.48 to 0.64).
-- log(1 + neighbours): tiny.en 1.01 (0.91 to 1.13); base.en 1.00 (0.87 to 1.15); small.en 1.00 (0.85 to 1.19).
-- log(1 + more frequent neighbours): tiny.en 1.17 (1.11 to 1.24); base.en 1.16 (1.10 to 1.23); small.en 1.15 (1.07 to 1.23).
-- has a homophone: tiny.en 1.15 (0.95 to 1.40); base.en 1.21 (0.98 to 1.50); small.en 1.18 (0.92 to 1.50).
-- pronunciation variants: tiny.en 1.13 (1.09 to 1.18); base.en 1.18 (1.13 to 1.24); small.en 1.18 (1.13 to 1.24).
+- word frequency (Zipf): tiny.en 0.33 (0.28 to 0.39); base.en 0.31 (0.25 to 0.37); small.en 0.30 (0.25 to 0.37).
+- letters: tiny.en 0.63 (0.55 to 0.72); base.en 0.59 (0.50 to 0.69); small.en 0.55 (0.46 to 0.66).
+- log(1 + neighbours): tiny.en 1.01 (0.83 to 1.24); base.en 1.00 (0.80 to 1.25); small.en 1.00 (0.79 to 1.27).
+- log(1 + more frequent neighbours): tiny.en 1.17 (1.05 to 1.31); base.en 1.16 (1.04 to 1.30); small.en 1.15 (1.03 to 1.29).
+- has a homophone: tiny.en 1.15 (0.82 to 1.62); base.en 1.21 (0.87 to 1.69); small.en 1.18 (0.84 to 1.64).
+- pronunciation variants: tiny.en 1.13 (1.04 to 1.23); base.en 1.18 (1.08 to 1.29); small.en 1.18 (1.08 to 1.30).
 
 ## Do the models fail on the same words?
 
@@ -40,7 +40,7 @@ Several of these are spelling or naming conventions rather than acoustic mistake
 ## Limits
 
 - Only 33 speakers and 52,428 words; rare-word bands are small. Models share the same decoder family and training data, so overlap is expected.
-- Intervals: speaker-cluster bootstrap (1,000 resamples) for rates and overlap probabilities; cluster-robust logit.
+- Intervals: speaker-cluster bootstrap (1,000 resamples) for rates and overlap probabilities; logit intervals clustered by speaker and word type.
 
 ## Run
 

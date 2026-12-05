@@ -71,7 +71,7 @@ On the training split, base.en misrecognises 5.5% of words (counting substitutio
 
 ![What raises the odds of a word error](results/figures/words_odds_ratios.png)
 
-With frequency, length, dictionary status, function-word status and position held fixed, three sound-based properties raise the odds of an error:
+With frequency, length, dictionary status, stop-word status and position held fixed, three sound-based properties raise the odds of an error:
 
 - more sound-alike words that are more common than the word itself: 13% higher odds per standard deviation of log(1 + count) (interval 12% to 15%);
 - having one homophone: about 22% higher odds, combining the model's "has a homophone" and "number of homophones" terms;
@@ -99,7 +99,7 @@ On test-other the predictors scored as follows (MAE, lower is better):
 | Whisper's output, confidence and clip length | 0.091 | 24% |
 | Both together | 0.079 | 34% |
 
-The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Almost all of its advantage comes from the confidence score and the clip length: those two alone beat the reference-text features by 0.010 (95% interval 0.003 to 0.017, p = 0.006), while Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.92 across the 33 speakers), though for single clips the fit is modest (correlation 0.61). All models underestimate test-other's average error (predicted 10.9%, actual 13.4%), most likely because test-other is harder than the training data.
+The estimator that never sees the correct transcript beats the one that does by 0.013 (95% interval 0.007 to 0.020, sign-flip p = 0.0002). Most of its advantage, about three quarters, comes from the confidence score and the clip length: those two alone beat the reference-text features by 0.010 (95% interval 0.003 to 0.017, p = 0.006), while Whisper's output text alone is about as weak as the reference text. Averaged per speaker, predicted and actual error rates line up closely (correlation 0.91 across the 33 speakers), though for single clips the fit is modest (correlation 0.62). All models underestimate test-other's average error (predicted 10.9%, actual 13.4%), most likely because test-other is harder than the training data. These results are for gradient boosting, the model fixed in advance. With a plain linear model (ridge regression) the confidence-only predictor still beats the reference-text features (p = 0.04), but the full Whisper-output predictor does not (p = 0.46), so the gain from adding Whisper's output text depends on the model.
 
 ![Flagging the worst clips](results/figures/estimate_triage_precision.png)
 
@@ -140,11 +140,11 @@ Python 3.12, from the repository root:
 python -m venv .venv && source .venv/bin/activate   # Windows Git Bash: source .venv/Scripts/activate
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
-make test          # 104 unit tests, under a minute
+make test          # 134 unit tests, about a minute
 make reproduce     # every reported result from data/release, CPU only, about 1.5 hours
 ```
 
-`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`, and `make summary-figure` redraws the top figure from committed predictions in seconds. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+`make reproduce` writes most results over the committed files, so `git diff` afterwards shows any change in the numbers. Q1 is rebuilt into `results/experiments/repro/` for comparison with the committed `results/experiments/study_v1/`. A few files record run times or the command line, which differ on every run. Single questions can be rebuilt with `make reproduce-sentences`, `reproduce-words`, `reproduce-estimation`, `reproduce-cross-model` or `reproduce-summary`, and `make summary-figure` redraws the top figure from committed predictions in seconds. On Windows, run these from Git Bash with `mingw32-make` or any GNU make. Importing the g2p-en package may print NLTK download warnings when its data is missing; they are harmless, because the code does not use that data. Transcribing audio again needs a CUDA GPU and is described in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## What is where
 
