@@ -23,6 +23,17 @@ class TestDataCollection(unittest.TestCase):
     def setUp(self):
         self.normalizer = EnglishTextNormalizer()
 
+    def test_confidence_is_duration_weighted_like_legacy_transcripts(self):
+        from collect_data import average_logprob
+        segments = [{'start': 0.0, 'end': 3.0, 'avg_logprob': -0.1},
+                    {'start': 3.0, 'end': 4.0, 'avg_logprob': -0.5}]
+        self.assertAlmostEqual(average_logprob(segments), (3 * -0.1 + 1 * -0.5) / 4)
+        self.assertAlmostEqual(average_logprob(segments[:1]), -0.1)
+        self.assertIsNone(average_logprob([]))
+        self.assertIsNone(average_logprob([{'start': 1.0, 'end': 1.0, 'avg_logprob': -0.2}]))
+        with self.assertRaises(ValueError):
+            average_logprob([{'start': 2.0, 'end': 1.0, 'avg_logprob': -0.2}])
+
     def check_wer(self, reference, prediction, expected_wer,
                   expected_words, expected_errors):
 
