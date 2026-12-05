@@ -61,3 +61,5 @@ results/experiments/**/cv_speaker_metrics.csv
 
 # Derived per-word tables (large, rebuildable)
 data/derived/
+# The frozen study run keeps its test predictions (313 KB) so the summary figure rebuilds without a 25-minute CV.
+!results/experiments/study_v1/test_predictions.csv.gz

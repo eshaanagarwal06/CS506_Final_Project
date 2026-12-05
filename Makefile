@@ -178,3 +178,44 @@ endif
 	$(PYTHON) src/experiments.py smoke --train "$(SMOKE_TRAIN)" --output-dir "$(SMOKE_RUN)" --max-speakers $(SMOKE_DEV_SPEAKERS) --test-speakers $(SMOKE_TEST_SPEAKERS) --n-jobs 1 --threads 1
 	$(PYTHON) src/visualize.py --run-dir "$(SMOKE_RUN)" --train "$(SMOKE_TRAIN)" --output-dir "$(SMOKE_VIZ)" --include-evaluation
 	$(PYTHON) -c 'import json; from pathlib import Path; r=Path("$(SMOKE_RUN)"); v=Path("$(SMOKE_VIZ)"); assert json.loads((r/"evaluation_complete.json").read_text())["smoke"]; assert json.loads((v/"run_manifest.json").read_text())["smoke"]; assert (v/"development/dashboard.html").is_file() and (v/"evaluation/dashboard.html").is_file(); print("PRELIMINARY smoke pipeline PASS")'
+
+# ---------- Study reproduction: CPU only, from the committed data/release ----------
+# make reproduce            rebuilds every reported result (about 1.5 h on 8 cores)
+# make reproduce-sentences  Q1 only, and so on. Outputs that already exist are reused.
+RELEASE := data/release
+REPRO_ID ?= repro
+REPRO_N_JOBS ?= 4
+REPRO_THREADS ?= 2
+REL_PROCESSED := data/processed/release
+REL_TRAIN := $(REL_PROCESSED)/train-other-500_base.en_processed.csv.gz
+REL_TEST := $(REL_PROCESSED)/test-other_base.en_processed.csv.gz
+STUDY_RUN := results/experiments/$(REPRO_ID)
+STUDY_VIZ := results/visualizations/$(REPRO_ID)
+
+.PHONY: reproduce reproduce-data reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary
+
+reproduce: reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary
+	@echo 'Reproduction complete. git status / git diff shows any difference from the committed results.'
+
+reproduce-data:
+	@set -eu; if [ ! -f "$(REL_TRAIN)" ]; then $(PYTHON) src/preprocess_data.py --preliminary --input "$(RELEASE)/train-other-500_base.en_results.csv" --output "$(REL_TRAIN)"; else echo 'Already processed: $(REL_TRAIN)'; fi
+	@set -eu; if [ ! -f "$(REL_TEST)" ]; then $(PYTHON) src/preprocess_data.py --input "$(RELEASE)/test-other_base.en_results.csv" --output "$(REL_TEST)"; else echo 'Already processed: $(REL_TEST)'; fi
+
+reproduce-sentences: reproduce-data
+	@set -eu; if [ ! -f "$(STUDY_RUN)/selected_models.json" ]; then $(PYTHON) src/experiments.py cv --train "$(REL_TRAIN)" --output-dir "$(STUDY_RUN)" --n-jobs $(REPRO_N_JOBS) --threads $(REPRO_THREADS); else echo 'Already completed CV: $(STUDY_RUN)'; fi
+	@set -eu; if [ ! -f "$(STUDY_RUN)/fitted_models.json" ]; then $(PYTHON) src/experiments.py fit --train "$(REL_TRAIN)" --run-dir "$(STUDY_RUN)"; else echo 'Already fitted: $(STUDY_RUN)'; fi
+	@set -eu; if [ ! -f "$(STUDY_RUN)/evaluation_complete.json" ]; then $(PYTHON) src/experiments.py evaluate --test "$(REL_TEST)" --run-dir "$(STUDY_RUN)"; else echo 'Already evaluated: $(STUDY_RUN)'; fi
+	@set -eu; if [ ! -f "$(STUDY_VIZ)/run_manifest.json" ]; then $(PYTHON) src/visualize.py --run-dir "$(STUDY_RUN)" --train "$(REL_TRAIN)" --test "$(REL_TEST)" --include-evaluation --output-dir "$(STUDY_VIZ)"; else echo 'Already visualized: $(STUDY_VIZ)'; fi
+
+reproduce-words:
+	$(PYTHON) src/word_errors.py --train "$(RELEASE)/train-other-500_base.en_results.csv" --output-dir results/words --derived-dir data/derived --n-jobs $(REPRO_N_JOBS)
+
+reproduce-estimation: reproduce-data
+	$(PYTHON) src/estimate_wer.py --train-raw "$(RELEASE)/train-other-500_base.en_results.csv" --train-processed "$(REL_TRAIN)" --test-raw "$(RELEASE)/test-other_base.en_results.csv" "$(RELEASE)/test-other_tiny.en_results.csv" "$(RELEASE)/test-other_small.en_results.csv" --output-dir results/estimation --figure-dir results/figures
+
+reproduce-cross-model: reproduce-data
+	$(PYTHON) src/cross_model.py --release-dir "$(RELEASE)" --train-processed "$(REL_TRAIN)"
+	$(PYTHON) src/word_cross_model.py --release-dir "$(RELEASE)" --output-dir results/cross_model --figures-dir results/figures --n-jobs $(REPRO_N_JOBS)
+
+reproduce-summary: reproduce-sentences reproduce-estimation
+	$(PYTHON) src/report_figures.py --q1-predictions "$(STUDY_RUN)/test_predictions.csv.gz" --q3-predictions results/estimation/test_predictions.csv.gz
