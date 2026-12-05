@@ -38,3 +38,15 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Parent: D1. Kind: data. Status: running.
 - Why: answers Q4 cheaply (2,939 clips per model) and supplies the independent test set for Q1 and Q3.
 - Rejected: cross-model on train-other-500 (hours per model, not needed for the question).
+
+## D7. Shipped data and result files
+- Parent: D4. Kind: reproducibility. Status: adopted.
+- Why: graders must be able to rebuild every number without a GPU. data/release holds all transcripts (the 66 MB training CSV reuses main's git blob, so it adds no repository size). `.gitattributes` keeps release CSVs byte-exact, because collection manifests store their SHA-256 and git's line-ending conversion would break verification on other operating systems. Dashboards, SVG duplicates and large per-speaker tables are ignored and rebuilt by `make reproduce`; compact CSVs and PNGs are committed.
+- Rejected: committing dashboards (12 MB of mostly embedded Plotly); Git LFS (extra setup for graders).
+
+## D8. Q1 outcome (frozen, scored once)
+- Parent: D1. Kind: result. Status: recorded.
+- CV (148,688 clips, 210 fits): median baseline MAE 0.0608; gradient boosting text 0.0578, text+coverage 0.0552, +phonetics 0.0552 (delta 0.00002, 95% CI -0.00011 to 0.00015). Random forest and ridge show +0.6 to +0.75% from phonetics (intervals exclude 0); MLP +0.2% (includes 0).
+- Independent test-other (2,939 clips, 33 speakers): primary comparison delta MAE 0.00006, 95% CI -0.00165 to 0.00191, sign-flip p = 0.95. Text beats the median by 10.0%, coverage adds 3.8%.
+- Note: test-other is harder than train-other-500 (mean clip WER 13.4% vs 7.5%), so on the test set the mean constant beats the median constant.
+- Evidence: results/experiments/study_v1/, results/visualizations/study_v1/.
