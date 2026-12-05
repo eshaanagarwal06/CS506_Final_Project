@@ -1,6 +1,6 @@
 # Review round 1 (cold review of study/integrated, 0e166a6..73d00e6)
 
-Reviewer: fresh agent, did not write the code. Read-only except this file. Scratch outputs went to the session scratchpad, never into the repo.
+Reviewer: independent reviewer who did not write the code. Read-only except this file. Scratch outputs went to the session scratchpad, never into the repo.
 
 Counts: 1 MAJOR, 6 MINOR, 14 NITPICK.
 

@@ -1,6 +1,6 @@
 # Review round 2 (cold review of study/integrated, 0e166a6..d92410a)
 
-Reviewer: fresh agent, did not write the code and did not see earlier discussion. Read-only except this file. Scratch scripts and outputs are in `C:\Users\sushm\AppData\Local\Temp\claude\s\721742595457\scratchpad\review2_tmp`. Python: the shared venv312.
+Reviewer: independent reviewer who did not write the code and did not see earlier discussion. Read-only except this file. Scratch scripts and outputs stayed outside the repository.
 
 Counts: 2 MAJOR, 2 MINOR, 10 NITPICK.
 

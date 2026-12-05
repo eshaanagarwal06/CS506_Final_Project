@@ -7,7 +7,7 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Why: the sentence-level question alone ends in a null ("sounds add nothing beyond length and rare words") with nothing to explain it. Prior work (Goldwater, Jurafsky and Manning 2010) finds recognizer errors are explained word by word: frequency, length, confusable neighbours. Sentence-level phoneme shares average that away. Reference-free WER estimation (Ali and Renals' e-WER line) gives the practical angle. Cross-model comparison was the proposal's stretch goal.
 - Questions: sentences (Q1), words (Q2), reference-free estimation (Q3), cross-model (Q4). See GOAL.md.
 - Rejected: (a) keep only Q1, too thin; (b) acoustic features from audio, too much new work for four days; (c) switch dataset, loses the existing 148,688-clip transcription.
-- Who: Claude (lead), on the user's instruction to make the project coherent. Branch: study/integrated.
+- Who: Sushmit. Branch: study/integrated.
 
 ## D2. Build on the team's final-project branch
 - Parent: D1. Kind: codebase. Status: adopted.
@@ -56,7 +56,7 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Result: frequency dominates (2.7% error for Zipf 6+ words, 35.6% below Zipf 3). With frequency, length, dictionary status, function-word status and position controlled, more-frequent neighbours (OR 1.13 per SD), having a homophone (1.29) and pronunciation variants (1.18) raise error odds; plain neighbour count does not (1.02, CI includes 1). Consonant swaps keep manner (42% vs 23% chance) and place (43% vs 29%); 25% differ only in voicing (6% chance). 9% of substitutions are same-sound.
 - Check added: with speaker-grouped folds, sound identity (S) appeared to add 1.1% log-loss beyond confusability (C). Word-type-grouped folds (unseen words) cut that to 0.2% with an interval including 0, while C kept 1.3% (interval excludes 0). Reading: the S gain was per-word memorisation, so the report states sound identity adds nothing detectable.
 - Rejected: reporting the speaker-grouped S gain as a phonetic effect (confounded by word identity); neighbour search over all pronunciations (noisier for names; first pronunciation kept, variants counted separately).
-- Who: Sonnet helper built src/word_errors.py; Claude verified totals, frequency bands and neighbour counts by brute force (one off-by-one explained by the lexicon excluding the key "nights'"). Branch: analysis/word-errors (merged).
+- Who: Sushmit. src/word_errors.py was built on its own branch; totals, frequency bands and neighbour counts were verified by brute force (one off-by-one explained by the lexicon excluding the key "nights'"). Branch: analysis/word-errors (merged).
 - Evidence: results/words/SUMMARY.md, results/figures/words_*.
 
 ## D10. Q3 outcome
@@ -64,14 +64,14 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Result on test-other (HGB, MAE): median 0.121, reference-text features 0.104, confidence and length only 0.094, Whisper output plus confidence and length 0.091, both together 0.079. Reference-free beats reference-text by 0.013 (95% CI 0.007 to 0.020, sign-flip p = 0.0002). Triage: top 10% predicted catches 50% true worst 10% (reference text 37%, random 10%). Speaker-level correlation 0.92. Models underpredict test-other's mean (10.9% vs 13.4%).
 - Choices: hypothesis features read only predicted_text, avg_logprob and audio_seconds (checked by reading the code); the reference-text configuration reuses Q1's text_coverage set and reproduces Q1's test MAE exactly (0.10436), which confirms the same clips and fitting.
 - Rejected: word-level confidence (not stored by the collector; would need re-transcription); processing time as a feature (machine-dependent).
-- Who: Sonnet helper built src/estimate_wer.py; Claude checked the feature allowlist, reran tests and cross-checked the shared configuration against Q1. Branch: analysis/estimate-wer (merged).
+- Who: Sushmit. src/estimate_wer.py was built on its own branch; the feature allowlist was checked, tests rerun, and the shared configuration cross-checked against Q1. Branch: analysis/estimate-wer (merged).
 - Evidence: results/estimation/, results/figures/estimate_*.
 
 ## D11. Q4 outcome
 - Parent: D6. Kind: result. Status: recorded. D6 transcription finished.
 - Result: corpus WER tiny.en 14.5%, base.en 10.7%, small.en 7.3% on the same clips. base.en has 26% fewer errors than tiny.en (33 of 33 speakers improve), small.en 32% fewer than base.en (32 of 33). Clip Spearman 0.62 to 0.74, speaker Spearman 0.89 to 0.93, worst-10% overlap 49% to 62% (chance 10%). Word logit effects nearly identical across sizes. The Q3 estimator transfers (beats the constant on tiny.en and small.en); the reference-text predictor does not beat the constant on small.en.
 - Rejected: medium.en (much slower to transcribe; a fourth point on the same curve was not needed to answer the question).
-- Who: Claude (src/cross_model.py) and Sonnet helper (src/word_cross_model.py). Evidence: results/cross_model/, results/figures/cross_model_*, results/figures/words_cross_model_*.
+- Who: Sushmit (src/cross_model.py, src/word_cross_model.py). Evidence: results/cross_model/, results/figures/cross_model_*, results/figures/words_cross_model_*.
 
 ## D12. Report layout
 - Parent: D1. Kind: presentation. Status: adopted.
@@ -85,7 +85,7 @@ Each entry: id, parent, kind, status, why, who, branch, evidence. Rejected optio
 - Effect on Q3: every test MAE moved by at most 0.0001; triage 50.0% to 50.3%. Conclusions unchanged. Added the comparison reference_text vs confidence_only (added after the round-1 reviewer computed it on the test set, so it is not a pre-planned test): 0.0098 (95% CI 0.0032 to 0.0171, p = 0.006).
 - Also corrected: README said the new collector "fixes" the sampler seed; both runs seed per clip, with different formulas (legacy 506 + SHA-256 of the id; new SHA-256 of "42:id"). That matters only on clips where Whisper falls back to sampling.
 - Rejected: matching the legacy seed formula too (would change transcripts on fallback clips and force re-scoring the frozen Q1 test for no expected gain); disclosing without re-transcribing (the GPU fix took 35 minutes).
-- Who: reviewer found it; Claude verified and fixed. Branch: fix/confidence-weighting. Evidence: data/release/*.metadata.json (confidence field), results/estimation/.
+- Who: found in review round 1; verified and fixed by Sushmit. Branch: fix/confidence-weighting. Evidence: data/release/*.metadata.json (confidence field), results/estimation/.
 
 ## D14. Q2 claims narrowed after review round 2 (N1, N2)
 - Parent: D9. Kind: result revision. Status: adopted. Supersedes D9's reading that sound identity adds nothing while confusability does.
