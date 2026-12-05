@@ -64,13 +64,6 @@ def quiet(function, *args, **kwargs):
         return function(*args, **kwargs)
 
 
-def skip_density_figure():
-    """fig_density only plots cells of at least 500 words and crashes on a log axis when there are
-    none (src/word_errors.py lines 505-507 and 521), so tiny inputs cannot draw it. The table is
-    still written before the figure call; the figure itself is covered by TestDensityFigure."""
-    return mock.patch.object(we, 'fig_density', lambda dens, fig_dir: None)
-
-
 def normalizer():
     return we.load_normalizer()
 
@@ -171,10 +164,9 @@ class TestWordErrorsSmoke(unittest.TestCase):
             raw = make_raw(list(range(101, 111)), 6, seed=3, breakdown=False)
             raw.to_csv(tmp / 'train.csv', index=False)
             before = set((ROOT / 'results').rglob('*')) if (ROOT / 'results').exists() else set()
-            with skip_density_figure():
-                quiet(we.main, ['--train', str(tmp / 'train.csv'), '--output-dir', str(tmp / 'study'),
-                                '--derived-dir', str(tmp / 'derived'), '--max-speakers', '8',
-                                '--n-jobs', '1', '--skip-models'])
+            quiet(we.main, ['--train', str(tmp / 'train.csv'), '--output-dir', str(tmp / 'study'),
+                            '--derived-dir', str(tmp / 'derived'), '--max-speakers', '8',
+                            '--n-jobs', '1', '--skip-models'])
             after = set((ROOT / 'results').rglob('*')) if (ROOT / 'results').exists() else set()
             self.assertEqual(before, after, 'word_errors wrote into the repo results folder')
 
@@ -213,9 +205,8 @@ class TestWordErrorsSmoke(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             make_raw(list(range(201, 209)), 6, seed=4, breakdown=False).to_csv(tmp / 'train.csv', index=False)
-            with skip_density_figure():
-                quiet(we.main, ['--train', str(tmp / 'train.csv'), '--output-dir', str(tmp / 'study'),
-                                '--derived-dir', str(tmp / 'derived'), '--n-jobs', '1', '--cv-speakers', '6'])
+            quiet(we.main, ['--train', str(tmp / 'train.csv'), '--output-dir', str(tmp / 'study'),
+                            '--derived-dir', str(tmp / 'derived'), '--n-jobs', '1', '--cv-speakers', '6'])
             out = tmp / 'study'
             metrics = pd.read_csv(out / 'model_metrics.csv')
             deltas = pd.read_csv(out / 'model_deltas.csv')
@@ -321,8 +312,7 @@ class TestFrequencyBanding(unittest.TestCase):
         # 2.9 belongs to the 2.5-3.0 band and 6.0 to 6.0-6.5; zipf 0 means not in the frequency list.
         zipfs = [2.9, 2.9, 6.0, 6.0, 6.0, 1.0, 0.0, 3.0, 7.99, 9.0]
         with TemporaryDirectory() as tmp:
-            with skip_density_figure():
-                res = we.descriptives(self.words_frame(zipfs), Path(tmp), Path(tmp) / 'fig')
+            res = we.descriptives(self.words_frame(zipfs), Path(tmp), Path(tmp) / 'fig')
             freq = res['freq'].set_index('label')
             self.assertEqual(freq.loc['2.5', 'n'], 2)
             self.assertEqual(freq.loc['2.5', 'band'], '2.5-3.0')
@@ -389,13 +379,12 @@ class TestDensityFigure(unittest.TestCase):
             we.fig_density(dens, Path(tmp))
             self.assertTrue((Path(tmp) / 'words_density_within_frequency.png').is_file())
 
-    def test_crashes_when_no_cell_reaches_500_words(self):
-        # Documents a fragility: a small run (for example --max-speakers) cannot draw this figure.
+    def test_small_run_with_no_cell_of_500_words_still_saves_a_figure(self):
         dens = pd.DataFrame({'freq_band': ['<3'], 'density_band': ['0'], 'n': [20], 'errors': [2],
                              'rate': [0.1], 'ci_low': [0.05], 'ci_high': [0.2]})
         with TemporaryDirectory() as tmp:
-            with self.assertRaises(ValueError):
-                we.fig_density(dens, Path(tmp))
+            we.fig_density(dens, Path(tmp))
+            self.assertTrue((Path(tmp) / 'words_density_within_frequency.png').is_file())
 
 
 # ======================================================================== estimate_wer.py
