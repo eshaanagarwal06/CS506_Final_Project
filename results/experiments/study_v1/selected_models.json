@@ -1,0 +1,43 @@
+{
+  "best_predictive_cv_mae": 0.05510385843809257,
+  "best_predictive_model": [
+    "hist_gradient_boosting",
+    "text_bigrams"
+  ],
+  "cv_summary_sha256": "0b83001a14a714f7608af21a4d339f9521891b8db3c2d5197e722b80ec2a49e0",
+  "family_scores": {
+    "hist_gradient_boosting": 0.055194920807021736,
+    "mlp": 0.05552002433304984,
+    "random_forest": 0.05531889532590826,
+    "ridge": 0.05638227604047049
+  },
+  "final_pairs": [
+    [
+      "mean",
+      "constant"
+    ],
+    [
+      "median",
+      "constant"
+    ],
+    [
+      "hist_gradient_boosting",
+      "text"
+    ],
+    [
+      "hist_gradient_boosting",
+      "text_coverage"
+    ],
+    [
+      "hist_gradient_boosting",
+      "all"
+    ],
+    [
+      "hist_gradient_boosting",
+      "text_bigrams"
+    ]
+  ],
+  "primary_family": "hist_gradient_boosting",
+  "run_config_sha256": "c1041aed65c5d1bd15f71026ae497b661504bbd44de8fe34040452c26e0f9d23",
+  "smoke": false
+}

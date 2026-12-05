@@ -1,0 +1,154 @@
+{
+  "ablation_configs": [
+    "all_without_structure",
+    "all_without_unigrams",
+    "all_without_bigrams",
+    "all_without_diversity_rarity"
+  ],
+  "bootstrap_repetitions": 5000,
+  "cv_intervals": "exploratory, conditional on OOF predictions; not training variability",
+  "environment": {
+    "experiments_sha256": "97223b3618cb419018e9f9eaf2c7afe358bf82169393210e1b0cce9161a1d906",
+    "features_sha256": "67d0bc32096edfba70a55ebfd66fcd28654528c34654acefc059d68957ccde9e",
+    "joblib": "1.5.3",
+    "numpy": "2.5.4",
+    "pandas": "3.0.6",
+    "python": "3.12.13",
+    "sklearn": "1.9.1"
+  },
+  "feature_configs": [
+    "text",
+    "text_coverage",
+    "phonetic",
+    "text_structure",
+    "text_unigrams",
+    "text_bigrams",
+    "text_diversity_rarity",
+    "text_phonetic",
+    "all"
+  ],
+  "folds": 5,
+  "model_parameters": {
+    "hist_gradient_boosting": {
+      "categorical_features": "from_dtype",
+      "early_stopping": false,
+      "interaction_cst": null,
+      "l2_regularization": 1.0,
+      "learning_rate": 0.05,
+      "loss": "squared_error",
+      "max_bins": 255,
+      "max_depth": null,
+      "max_features": 1.0,
+      "max_iter": 200,
+      "max_leaf_nodes": 15,
+      "min_samples_leaf": 20,
+      "monotonic_cst": null,
+      "n_iter_no_change": 10,
+      "quantile": null,
+      "random_state": 42,
+      "scoring": "loss",
+      "tol": 1e-07,
+      "validation_fraction": 0.1,
+      "verbose": 0,
+      "warm_start": false
+    },
+    "mean": {
+      "constant": null,
+      "quantile": null,
+      "strategy": "mean"
+    },
+    "median": {
+      "constant": null,
+      "quantile": null,
+      "strategy": "median"
+    },
+    "mlp": {
+      "mlpregressor": {
+        "activation": "relu",
+        "alpha": 1.0,
+        "batch_size": 1024,
+        "beta_1": 0.9,
+        "beta_2": 0.999,
+        "early_stopping": false,
+        "epsilon": 1e-08,
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "learning_rate": "constant",
+        "learning_rate_init": 0.001,
+        "loss": "squared_error",
+        "max_fun": 15000,
+        "max_iter": 150,
+        "momentum": 0.9,
+        "n_iter_no_change": 151,
+        "nesterovs_momentum": true,
+        "power_t": 0.5,
+        "random_state": 42,
+        "shuffle": true,
+        "solver": "adam",
+        "tol": 0.0001,
+        "validation_fraction": 0.1,
+        "verbose": false,
+        "warm_start": false
+      },
+      "standardscaler": {
+        "copy": true,
+        "with_mean": true,
+        "with_std": true
+      }
+    },
+    "random_forest": {
+      "bootstrap": true,
+      "ccp_alpha": 0.0,
+      "criterion": "squared_error",
+      "max_depth": 16,
+      "max_features": 0.8,
+      "max_leaf_nodes": null,
+      "max_samples": null,
+      "min_impurity_decrease": 0.0,
+      "min_samples_leaf": 10,
+      "min_samples_split": 2,
+      "min_weight_fraction_leaf": 0.0,
+      "monotonic_cst": null,
+      "n_estimators": 100,
+      "n_jobs": 4,
+      "oob_score": false,
+      "random_state": 42,
+      "verbose": 0,
+      "warm_start": false
+    },
+    "ridge": {
+      "ridge": {
+        "alpha": 10.0,
+        "copy_X": true,
+        "fit_intercept": true,
+        "max_iter": null,
+        "positive": false,
+        "random_state": null,
+        "solver": "auto",
+        "tol": 0.0001
+      },
+      "standardscaler": {
+        "copy": true,
+        "with_mean": true,
+        "with_std": true
+      }
+    }
+  },
+  "n_jobs": 4,
+  "primary_metric": "mae",
+  "schema_version": 1,
+  "seed": 42,
+  "selection_rule": "minimum average control/full OOF MAE",
+  "smoke": false,
+  "test_permutation_repetitions": 10000,
+  "threads": 2,
+  "training_data": {
+    "clips": 148688,
+    "path": "C:\\Users\\sushm\\Desktop\\Code\\ds-proj-final-project\\data\\processed\\legacy\\train-other-500_base.en_processed.csv.gz",
+    "sha256": "16fb145c39897f8be9e516c47cfd394d2136a47a74d4711b15b2417b8175fd16",
+    "speakers": 1166,
+    "split": "train-other-500"
+  }
+}

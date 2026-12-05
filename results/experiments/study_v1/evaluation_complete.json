@@ -1,0 +1,13 @@
+{
+  "fitted_models_sha256": "e8501b6a8e7241ea141c650a3ec55236658668e039dc9437696e09457ede07b6",
+  "n_models": 6,
+  "selection_unchanged": true,
+  "smoke": false,
+  "test_data": {
+    "clips": 2939,
+    "path": "C:\\Users\\sushm\\Desktop\\Code\\ds-proj-final-project\\data\\processed\\study\\test-other_base.en_processed.csv.gz",
+    "sha256": "20c1aa0fba45b0cbcaaf90607503eea0c239812f51f43265cc91427c8f192517",
+    "speakers": 33,
+    "split": "test-other"
+  }
+}
