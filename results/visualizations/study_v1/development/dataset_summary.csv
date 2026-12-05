@@ -1,0 +1,2 @@
+clips,mean_wer,median_wer,p90_wer,p95_wer,p99_wer,max_wer,zero_wer_clips,above_one_clips,above_one_fraction,speakers,median_clips_per_speaker,max_clips_per_speaker,total_audio_hours
+148688,0.07473019475179611,0.048780487804878,0.175,0.2424242424242424,0.4545454545454545,33.0,42032,80,0.0005380393844829441,1166,135.0,240,496.85791032986106
