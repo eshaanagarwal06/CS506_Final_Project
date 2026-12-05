@@ -149,41 +149,80 @@ def transfer(frames, train_processed):
     return pd.DataFrame(rows), predicted
 
 
+SIZES = {'tiny.en': '39 million', 'base.en': '74 million', 'small.en': '244 million'}
+
+
 def plot_wer(summary, path):
-    fig, ax = plt.subplots(figsize=(6.5, 3.8))
-    y = summary.corpus_wer * 100
-    err = np.vstack([y - summary.corpus_wer_ci_low * 100, summary.corpus_wer_ci_high * 100 - y])
-    ax.bar(summary.model, y, color=[COLORS[m] for m in summary.model], yerr=err, capsize=5)
-    for x, v in zip(summary.model, y):
-        ax.text(x, v / 2, f'{v:.1f}%', ha='center', va='center', fontsize=11, color='white', fontweight='bold')
-    ax.set_ylabel('Corpus WER on test-other (%)')
-    ax.set_title('Bigger Whisper models make fewer errors on the same clips', fontweight='bold')
-    ax.spines[['top', 'right']].set_visible(False)
-    fig.text(0.01, 0.01, 'Same 2,939 test-other clips, FP32, same decoding. Bars: 95% bootstrap intervals over the 33 test speakers.',
-             fontsize=8, color='#555')
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
-    save(fig, path)
-
-
+    import chart_style as cs
+    fig, ax = cs.canvas(7.4, 5.0, left=0.55, right=0.3, top=1.15, bottom=1.35)
+    x = np.arange(len(summary))
+    y = summary.corpus_wer.to_numpy() * 100
+    lo, hi = summary.corpus_wer_ci_low.to_numpy() * 100, summary.corpus_wer_ci_high.to_numpy() * 100
+    ax.bar(x, y, width=0.55, color=cs.BLUE, zorder=2)
+    for xi, v, l, h in zip(x, y, lo, hi):
+        ax.plot([xi, xi], [l, h], color=cs.INK, lw=0.9, zorder=3)
+        ax.plot([xi - 0.05, xi + 0.05, None, xi - 0.05, xi + 0.05], [l, l, None, h, h], color=cs.INK, lw=0.9, zorder=3)
+        ax.text(xi + 0.32, v, f'{v:.1f}%', fontsize=11, fontweight='bold', color=cs.INK, va='center')
+    ax.set_xticks(x)
+    ax.set_xticklabels([f'{m.replace(".en", "")}\n{SIZES.get(m, "")} parameters' for m in summary.model], fontsize=9.5)
+    top = int(np.ceil(hi.max() / 5) * 5)
+    ax.set_ylim(0, top)
+    ax.set_yticks(range(0, top + 1, 5))
+    ax.set_yticklabels([f'{t}%' for t in range(0, top + 1, 5)])
+    ax.set_xlim(-0.5, len(x) - 0.3)
+    cs.grid(ax, 'y')
+    ax.axhline(0, color=cs.BASELINE, lw=1)
+    cuts = 1 - y[1:] / y[:-1]
+    title = (f'Each step up in model size cuts the mistakes by {cuts.min():.0%} to {cuts.max():.0%}' if len(cuts) > 1
+             else 'Bigger Whisper models make fewer mistakes')
+    cs.header(fig, title,
+              'Share of words Whisper got wrong (word error rate), same test clips for every model')
+    n = int(summary.clips.iloc[0]) if 'clips' in summary else 0
+    k = int(summary.speakers.iloc[0]) if 'speakers' in summary else 0
+    cs.footer(fig, f'Source: {n:,} LibriSpeech test-other clips from {k} speakers; English-only Whisper models with the same '
+                   'decoding settings (full precision).\nParameters are the numbers a model learns in training. '
+                   'Black lines: 95% intervals from resampling speakers.')
+    cs.save(fig, path)
 def plot_agreement(frames, agree, path):
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
-    for ax, (a, b) in zip(axes, [('tiny.en', 'base.en'), ('base.en', 'small.en')]):
-        lim = 1.0  # log(1 + WER) = 1 is WER of about 172%; the few clips beyond it are pinned to the edge
-        x, y = np.log1p(frames[a].wer).clip(upper=lim), np.log1p(frames[b].wer).clip(upper=lim)
-        hb = ax.hexbin(x, y, gridsize=30, bins='log', cmap='Blues', mincnt=1, extent=(0, lim, 0, lim))
-        ax.plot([0, lim], [0, lim], color='#555', lw=0.8, ls='--')
-        ax.set_xlim(0, lim); ax.set_ylim(0, lim)
-        rho = agree[(agree.model_a == a) & (agree.model_b == b)].clip_spearman.iloc[0]
-        ax.set(xlabel=f'{a} clip WER, log(1 + WER)', ylabel=f'{b} clip WER, log(1 + WER)',
-               title=f'{a} vs {b}: Spearman {rho:.2f}')
-        ax.spines[['top', 'right']].set_visible(False)
-        fig.colorbar(hb, ax=ax, label='Clips (log scale)')
-    fig.suptitle('Clips that are hard for one model size tend to be hard for the others', fontweight='bold')
-    fig.text(0.01, 0.005, 'Dashed line: equal WER. Clips with WER above about 172% are drawn at the edge.', fontsize=8, color='#555')
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    save(fig, path)
-
-
+    import chart_style as cs
+    from matplotlib.colors import LinearSegmentedColormap, LogNorm
+    pairs = [('tiny.en', 'base.en'), ('base.en', 'small.en')]
+    fig, axes = cs.canvas(9.6, 5.6, left=0.75, right=0.35, top=1.3, bottom=1.15, ncols=2, gap=0.9)
+    cmap = LinearSegmentedColormap.from_list('ink', ['#DCE8F1', cs.BLUE, '#00314D'])
+    lim = 1.0  # log(1 + WER) = 1 is WER of about 172%; the few clips beyond it sit on the edge
+    stretch = lambda v: np.log1p(np.asarray(v, dtype=float))
+    ticks = [0, 0.25, 0.5, 1.0, 1.5]
+    counts = []
+    for ax, (a, b) in zip(axes, pairs):
+        xa, yb = stretch(frames[a].wer).clip(max=lim), stretch(frames[b].wer).clip(max=lim)
+        hb = ax.hexbin(xa, yb, gridsize=28, cmap=cmap, mincnt=1, extent=(0, lim, 0, lim), linewidths=0.2,
+                       edgecolors='white', norm=LogNorm(vmin=1, vmax=1000))
+        counts.append(hb)
+        ax.plot([0, lim], [0, lim], color=cs.INK, lw=0.8, ls=(0, (3, 2)))
+        ax.text(0.86, 0.9, 'same error\nrate for both', fontsize=8, color=cs.INK, ha='right', va='center')
+        ax.set_xlim(0, lim)
+        ax.set_ylim(0, lim)
+        ax.set_aspect('equal')
+        ax.set_xticks(stretch(ticks))
+        ax.set_xticklabels([f'{t:.0%}' for t in ticks])
+        ax.set_yticks(stretch(ticks))
+        ax.set_yticklabels([f'{t:.0%}' for t in ticks])
+        cs.grid(ax, 'both')
+        an, bn = a.replace('.en', ''), b.replace('.en', '')
+        ax.set_xlabel(f'Error rate with {an}', fontsize=9.5, color=cs.INK)
+        ax.set_ylabel(f'Error rate with {bn}', fontsize=9.5, color=cs.INK)
+        row = agree[(agree.model_a == a) & (agree.model_b == b)].iloc[0]
+        ax.text(0, 1.1, f'{an} against {bn}', transform=ax.transAxes, fontsize=11, fontweight='bold', color=cs.INK)
+        ax.text(0, 1.03, f'{row.worst10_overlap:.0%} of the 10% hardest clips are shared (10% by chance)',
+                transform=ax.transAxes, fontsize=8.8, color=cs.TEXT)
+    cs.header(fig, 'A clip that is hard for one model size is usually hard for the others',
+              "Each cell is a group of clips, placed by its error rate under two model sizes. Darker cells hold more clips.")
+    rho = ', '.join(f'{r.model_a.replace(".en", "")}/{r.model_b.replace(".en", "")} {r.clip_spearman:.2f}'
+                    for _, r in agree.iterrows())
+    cs.footer(fig, f'Source: the same {len(frames[pairs[0][0]]):,} LibriSpeech test-other clips under each model. Axes are '
+                   'stretched (log of 1 + error rate) so low rates are visible; clips above\n170% sit on the edge. '
+                   f'Rank agreement (Spearman, 1 = same order, 0 = unrelated): {rho}. Colour runs from 1 to 1,000+ clips per cell.')
+    cs.save(fig, path)
 def save(fig, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

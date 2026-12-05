@@ -47,6 +47,7 @@ help:
 	  '  make test                  Compile and run all unit tests' \
 	  '  make reproduce             Rebuild every reported study result on CPU from data/release (about 1.5 h)' \
 	  '  make summary-figure        Rebuild the README summary figure from committed predictions (seconds)' \
+	  '  make figures               Redraw the README figures from committed result tables (seconds)' \
 	  '  make check                 Check environment, compile, run all tests' \
 	  '  make smoke                 Small synthetic raw-to-dashboard test (no network/audio)' \
 	  '  make smoke SMOKE_RAW=/path/to/legacy.csv SMOKE_ID=prelim  Existing preliminary data' \
@@ -195,7 +196,7 @@ REL_TEST := $(REL_PROCESSED)/test-other_base.en_processed.csv.gz
 STUDY_RUN := results/experiments/$(REPRO_ID)
 STUDY_VIZ := results/visualizations/$(REPRO_ID)
 
-.PHONY: reproduce reproduce-data reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary summary-figure
+.PHONY: reproduce reproduce-data reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary summary-figure figures
 
 reproduce: reproduce-sentences reproduce-words reproduce-estimation reproduce-cross-model reproduce-summary
 	@echo 'Reproduction complete. git status / git diff shows any difference from the committed results.'
@@ -226,3 +227,7 @@ reproduce-summary: reproduce-sentences reproduce-estimation
 # Summary figure from the committed frozen run (study_v1) and estimation predictions; no model fitting.
 summary-figure:
 	$(PYTHON) src/report_figures.py
+
+# All README figures, redrawn from committed result tables; fits nothing.
+figures:
+	$(PYTHON) src/redraw_figures.py
