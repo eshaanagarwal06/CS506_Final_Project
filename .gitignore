@@ -53,7 +53,6 @@ results/audits/smoke*/
 
 # Study run: commit compact summaries and PNG figures; dashboards, SVG duplicates
 # and large per-speaker tables are rebuilt by `make reproduce`.
-results/visualizations/**/dashboard.html
 results/visualizations/**/*.svg
 results/visualizations/**/speaker_metrics.csv
 results/visualizations/**/prediction_density_bins.csv
