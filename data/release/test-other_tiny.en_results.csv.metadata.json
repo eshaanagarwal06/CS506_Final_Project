@@ -1,0 +1,47 @@
+{
+  "clips": 2939,
+  "complete": true,
+  "config": {
+    "collector_sha256": "12336883b7cb2c1a7e5422aba4d3ecccc760166bea2ccf30ea088535639c7cb0",
+    "confidence": "duration-weighted segment avg_logprob",
+    "cuda": "12.8",
+    "dataset": "test-other",
+    "dataset_config": "other",
+    "dataset_repo": "openslr/librispeech_asr",
+    "device": "cuda",
+    "expected_clips": 2939,
+    "hardware": "NVIDIA GeForce RTX 5060 Ti",
+    "inference": {
+      "condition_on_previous_text": true,
+      "fp16": false,
+      "language": "en",
+      "task": "transcribe",
+      "temperature": [
+        0.0,
+        0.2,
+        0.4,
+        0.6,
+        0.8,
+        1.0
+      ]
+    },
+    "limit": null,
+    "model": "tiny.en",
+    "normalization": "whisper_english_with_joined_letter_hyphens_v1",
+    "python": "3.11.9",
+    "revision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+    "schema_version": 2,
+    "seed": 42,
+    "split": "test",
+    "versions": {
+      "datasets": "5.0.1",
+      "jiwer": "4.0.0",
+      "numpy": "2.1.3",
+      "openai-whisper": "20250625",
+      "soundfile": "0.14.0",
+      "torch": "2.11.0+cu128"
+    }
+  },
+  "sha256": "3b4a75fbb9322af6dca70ea7be1df2bd1d91d3df4afac17c4ef2832a207ba495",
+  "speakers": 33
+}

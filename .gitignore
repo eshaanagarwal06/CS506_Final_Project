@@ -50,3 +50,16 @@ results/visualizations/smoke*/
 # Phase 6 audits: final compact audits may be committed; smoke stays local.
 results/audits/smoke*/
 # Local environment snapshots and dataset files are already covered by data/raw/.
+
+# Study run: commit compact summaries and PNG figures; dashboards, SVG duplicates
+# and large per-speaker tables are rebuilt by `make reproduce`.
+results/visualizations/**/dashboard.html
+results/visualizations/**/*.svg
+results/visualizations/**/speaker_metrics.csv
+results/visualizations/**/prediction_density_bins.csv
+results/experiments/**/cv_speaker_metrics.csv
+
+# Derived per-word tables (large, rebuildable)
+data/derived/
+# The frozen study run keeps its test predictions (313 KB) so the summary figure rebuilds without a 25-minute CV.
+!results/experiments/study_v1/test_predictions.csv.gz

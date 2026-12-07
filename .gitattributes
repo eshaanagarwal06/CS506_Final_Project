@@ -1,0 +1,2 @@
+# Shipped data must keep its exact bytes: collection manifests store a SHA-256 of each CSV.
+data/release/*.csv -text

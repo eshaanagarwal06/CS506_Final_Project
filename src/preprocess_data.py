@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from collect_data import (DATASET_OPTIONS, DATASET_REPO, EXPECTED_CLIPS,
+from collect_data import (DATASET_OPTIONS, DATASET_REPO, EXPECTED_CLIPS, MODEL_OPTIONS,
                           RAW_COLUMNS, SEED, NORMALIZATION, inference_settings,
                           error_details, metadata_path, sha256)
 
@@ -34,6 +34,28 @@ _cmu = None
 _g2p = None
 
 
+def load_g2p():
+    """Load g2p-en's neural pronunciation model without NLTK data files.
+
+    pronounce_word only calls g2p-en for words missing from CMUdict. For such a
+    single word, G2p.__call__ reduces to G2p.predict, so we call predict directly.
+    This skips NLTK's CMUdict corpus (used only by the constructor's lookup
+    table) and NLTK's POS tagger (used only by __call__), so pronunciations no
+    longer depend on NLTK downloads, which some networks block. On the 27,676
+    out-of-dictionary words in train-other-500 this gives exactly the same
+    pronunciations as the full G2p() pipeline.
+    """
+    import g2p_en.g2p as module
+    from types import SimpleNamespace
+
+    original = module.cmudict
+    module.cmudict = SimpleNamespace(dict=dict)  # empty lookup table; predict() ignores it
+    try:
+        return module.G2p()
+    finally:
+        module.cmudict = original
+
+
 @lru_cache(maxsize=None)
 def pronounce_word(word):
     global _cmu, _g2p
@@ -49,11 +71,9 @@ def pronounce_word(word):
 
     else:
         if _g2p is None:
-            from g2p_en import G2p
+            _g2p = load_g2p()
 
-            _g2p = G2p()
-
-        predicted = _g2p(word)
+        predicted = _g2p.predict(word)
 
         phones = [
             phone for phone in predicted
@@ -193,12 +213,14 @@ def verify_collection(path, df, preliminary=False, expected_dataset=None):
     require(dataset in DATASET_OPTIONS, 'Unknown dataset in collection metadata.')
     config_name, split = DATASET_OPTIONS[dataset]
     require(meta.get('complete') is True and config['schema_version'] == 2 and
-            config['dataset_repo'] == DATASET_REPO and config['model'] == 'base.en' and
+            config['dataset_repo'] == DATASET_REPO and config['model'] in MODEL_OPTIONS and
             config['dataset_config'] == config_name and config['split'] == split and
             re.fullmatch(r'[0-9a-f]{40}', config['revision']) is not None,
             'Invalid collection metadata.')
-    require(config.get('device') in ('cpu', 'cuda') and
-            config.get('inference') == inference_settings(config.get('device') == 'cuda') and
+    fp16 = (config.get('inference') or {}).get('fp16')
+    require(config.get('device') in ('cpu', 'cuda') and fp16 in (True, False) and
+            (config.get('device') == 'cuda' or not fp16) and
+            config.get('inference') == inference_settings(fp16) and
             config.get('normalization') == NORMALIZATION and config.get('seed') == SEED and
             bool(config.get('versions')) and bool(config.get('python')) and
             re.fullmatch(r'[0-9a-f]{64}', config.get('collector_sha256', '')) is not None,
@@ -391,7 +413,8 @@ def preprocess_data(input_file, output_file, preliminary=False):
     temp = output_file.with_name(output_file.name + '.tmp')
     try:
         processed.to_csv(temp, index=False, compression='gzip' if output_file.suffix == '.gz' else None)
-        with temp.open('rb') as file:
+        # Windows only allows fsync on a handle opened for writing.
+        with temp.open('r+b') as file:
             os.fsync(file.fileno())
         os.link(temp, output_file)  # publish complete file without overwriting
     finally:
