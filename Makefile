@@ -48,6 +48,9 @@ help:
 	  '  make reproduce             Rebuild every reported study result on CPU from data/release (about 1.5 h)' \
 	  '  make summary-figure        Rebuild the README summary figure from committed predictions (seconds)' \
 	  '  make figures               Redraw the README figures from committed result tables (seconds)' \
+	  '  make showcase-check        Validate the interactive website and its data dependencies' \
+	  '  make showcase-serve        Validate and launch Phonetic Lab locally on port 8000' \
+	  '  make showcase-verify       Verify showcase release files locally and over HTTP' \
 	  '  make check                 Check environment, compile, run all tests' \
 	  '  make smoke                 Small synthetic raw-to-dashboard test (no network/audio)' \
 	  '  make smoke SMOKE_RAW=/path/to/legacy.csv SMOKE_ID=prelim  Existing preliminary data' \
@@ -231,3 +234,21 @@ summary-figure:
 # All README figures, redrawn from committed result tables; fits nothing.
 figures:
 	$(PYTHON) src/redraw_figures.py
+
+	# ---------- Interactive research showcase: Phonetic Lab ----------
+
+.PHONY: showcase-check showcase-serve showcase-verify
+
+SHOWCASE_PORT ?= 8000
+SHOWCASE_URL ?= http://localhost:$(SHOWCASE_PORT)
+
+showcase-check:
+	$(PYTHON) scripts/validate_showcase.py
+
+showcase-serve: showcase-check
+	@echo 'Open http://localhost:$(SHOWCASE_PORT)/ in your browser.'
+	@echo 'Press Ctrl+C to stop the server.'
+	$(PYTHON) -m http.server $(SHOWCASE_PORT)
+
+showcase-verify: showcase-check
+	$(PYTHON) scripts/check_showcase_delivery.py "$(SHOWCASE_URL)"

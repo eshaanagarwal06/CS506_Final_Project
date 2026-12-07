@@ -1,2 +1,7 @@
 # Shipped data must keep its exact bytes: collection manifests store a SHA-256 of each CSV.
 data/release/*.csv -text
+
+# Showcase release assets must retain exact bytes for SHA-256 verification.
+results/visualizations/showcase/index.html -text
+results/visualizations/showcase/styles.css -text
+results/visualizations/showcase/dashboard.js -text
