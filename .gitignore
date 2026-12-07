@@ -1,5 +1,52 @@
+# Python virtual environments
 .venv/
+venv/
+
+# Python cache files
 __pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Operating system files
+.DS_Store
+
+# Environment variables and credentials
+.env
+
+# Generated datasets
+data/raw/
+data/processed/
+data/features/
+
+# Temporary data collection files
 *.partial.csv
-*_processed.csv.gz
-data/train-other-500_base.en_features.csv
+
+# Model checkpoints
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.ckpt
+
+# Temporary files and logs
+*.tmp
+*.log
+
+# Unified experiments: keep compact final summaries, not large artifacts
+results/experiments/smoke*/
+results/experiments/**/feature_states/
+results/experiments/**/models/
+results/experiments/**/cv_predictions.csv.gz
+results/experiments/**/test_predictions.csv.gz
+results/experiments/**/fold_assignments.csv
+results/experiments/**/final_train_ids.csv.gz
+results/experiments/**/final_train_state.json
+
+# Preliminary visualization outputs are never final research results
+results/visualizations/smoke*/
+# Resumable collection checkpoints (including SQLite journal files)
+*.partial.sqlite3*
+
+# Phase 6 audits: final compact audits may be committed; smoke stays local.
+results/audits/smoke*/
+# Local environment snapshots and dataset files are already covered by data/raw/.

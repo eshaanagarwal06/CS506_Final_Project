@@ -1,0 +1,46 @@
+check,status,details
+raw schema,PASS,"148,688 rows, 11 columns; missing: []"
+raw IDs,PASS,"0 blank IDs, 0 duplicate audio IDs, 1,166 speakers"
+processed schema,PASS,"148,688 rows, 16 columns; missing: []"
+processed IDs,PASS,"0 blank IDs, 0 duplicate audio IDs, 1,166 speakers"
+features schema,PASS,"148,688 rows, 74 columns; missing: []"
+features IDs,PASS,"0 blank IDs, 0 duplicate audio IDs, 1,166 speakers"
+dev schema,PASS,"2,864 rows, 74 columns; missing: []"
+dev IDs,PASS,"0 blank IDs, 0 duplicate audio IDs, 33 speakers"
+dev_processed schema,PASS,"2,864 rows, 10 columns; missing: []"
+dev_processed IDs,PASS,"0 blank IDs, 0 duplicate audio IDs, 33 speakers"
+raw vs processed IDs,PASS,"0 missing, 0 extra"
+raw vs processed speaker_id,PASS,0 mismatches
+raw vs processed wer,PASS,0 mismatches
+raw vs processed reference_text,PASS,0 mismatches
+raw vs processed predicted_text,PASS,0 mismatches
+raw vs features IDs,PASS,"0 missing, 0 extra"
+raw vs features speaker_id,PASS,0 mismatches
+raw vs features wer,PASS,0 mismatches
+Dev processed vs features IDs,PASS,"0 missing, 0 extra"
+Dev processed vs features speaker_id,PASS,0 mismatches
+Dev processed vs features WER,PASS,0 mismatches
+WER validity,PASS,0 invalid values
+WER count validity,PASS,0 invalid count rows
+WER count consistency,PASS,0 mismatches among valid counts
+WER distribution,INFO,"mean=0.074730; median=0.048780; zero=42,032; p99=0.454545; max=33.000000"
+WER above 100%,WARNING,80 clips; retained for later investigation
+Reference text,PASS,0 empty references
+Empty ASR predictions,INFO,0 clips
+Phoneme vocabulary,PASS,Unexpected symbols: []
+Processed phoneme counts,PASS,Compare stored counts with actual phoneme sequences
+Phoneme word boundaries,PASS,0 inconsistent sequences
+Unresolved pronunciations,PASS,0 clips
+G2P coverage,INFO,"56,670 clips using G2P"
+Feature schema,PASS,"12 scalar, 39 phoneme, 20 bigram features; unexpected: []"
+Numeric features,PASS,0 missing or nonfinite values
+Nonnegative features,PASS,0 negative values
+Frequency ranges,PASS,Expected range: 0 to 1
+Phoneme frequency sums,PASS,0 inconsistent rows
+Vowel/consonant ratio sums,PASS,0 inconsistent rows
+Selected bigram frequency sums,PASS,Selected bigrams must sum to at most 1
+Feature phoneme counts,PASS,0 mismatches with processed data
+Empty phonetic word sequences,PASS,0 clips
+Train/test speaker separation,PASS,"Train: 118,166 clips / 932 speakers; test: 30,522 clips / 234 speakers; overlap: 0"
+Dev/modeling speaker separation,PASS,0 overlapping speakers
+Bigram selection protocol,WARNING,Existing top bigrams were selected before the split; revise in modeling phase
