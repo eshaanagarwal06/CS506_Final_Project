@@ -15,7 +15,7 @@ CS506 final project. We study the errors of OpenAI's Whisper speech recognizer o
 You need Python 3.12 and GNU make. From the repository root:
 
 ```bash
-python 3.12 -m venv .venv
+python -m venv .venv
 source .venv/bin/activate        # Windows Git Bash: source .venv/Scripts/activate
 make setup TORCH_SPEC=torch==2.10.0 TORCH_INDEX=https://download.pytorch.org/whl/cpu   # installs every dependency, then checks the environment
 make test                        # 135 unit tests, about a minute
