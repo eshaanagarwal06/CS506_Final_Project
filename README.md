@@ -33,6 +33,21 @@ make reproduce                   # rebuilds every reported result from data/rele
 
 ![Summary of clip-level prediction](results/figures/summary_clip_prediction.png)
 
+<!-- phonetic-lab-local:start -->
+### Running the interactive website
+
+[Phonetic Lab 1.0](https://eshaanagarwal06.github.io/CS506_Final_Project/) is available online without installation. To run the website locally, execute the following from the repository root:
+
+```bash
+python3 scripts/validate_showcase.py
+python3 -m http.server 8000
+```
+
+Open [http://localhost:8000/](http://localhost:8000/) in your browser. Stop the server with `Ctrl+C`.
+
+The website uses the committed experimental results, HTML, CSS, JavaScript and a locally bundled Plotly.js library. No additional Python packages, GPU, model training or external visualization services are required. See [Website documentation](docs/SHOWCASE.md) for setup, architecture, validation and deployment details.
+<!-- phonetic-lab-local:end -->
+
 ## The short answer
 
 **Sentences (Q1).** The sounds in a sentence do not help predict its error rate once you know its length, how rare its words are, and how many of its words are missing from a pronunciation dictionary. On an independent test set of 33 new speakers, adding 68 phonetic features changed the average prediction error by 0.006 percentage points, which is pure noise. Length, word rarity and dictionary coverage beat a constant guess by 13%.

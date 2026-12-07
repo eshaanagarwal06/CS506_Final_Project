@@ -2,16 +2,18 @@
 
 A static, self-contained presentation layer for the existing CS506 study_v1 exports. Plotly.js 3.3.1 is bundled locally (MIT); no ManimGL, npm, CDN, backend, new model fitting or data copy is required. System fonts are used so the site is not dependent on remote font downloads.
 
-## Install and preview
+## Running locally
 
-Start from the up-to-date repository branch containing `results/visualizations/study_v1/development` and `evaluation`. Copy the ZIP's `results/visualizations/showcase/` and `scripts/validate_showcase.py` to the corresponding paths at the repository root. Do not delete study_v1 CSV files: the website still reads them. The old HTML dashboards may be retired separately.
+From the repository root on a branch containing Phonetic Lab 1.0 and the committed `study_v1` CSV tables:
 
-```sh
+```bash
 python3 scripts/validate_showcase.py
 python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000/results/visualizations/showcase/index.html`. Serve over HTTP rather than opening the HTML via file://, because CSVs are fetched by the browser. Stop the server with Ctrl+C.
+Open [http://localhost:8000/](http://localhost:8000/) in your browser. Serve over HTTP rather than opening the HTML via `file://`, because the browser fetches CSV files. Stop the server with `Ctrl+C`. Keep the source CSVs even if the old HTML dashboards are retired.
+
+See the [website documentation](../../../docs/SHOWCASE.md) for architecture, dependencies, verification and GitHub Pages deployment. No ZIP installation is required.
 
 ## Manual acceptance checklist
 
@@ -30,11 +32,11 @@ Open `http://localhost:8000/results/visualizations/showcase/index.html`. Serve o
 
 The new site reads 14 development and 8 evaluation CSV tables directly from study_v1. It intentionally avoids several large/possibly uncommitted exports, so it does not provide arbitrary clip-level drilldown, raw audio, or full density/residual-bin linking. The original failure examples are deterministic and may repeat. The curated view selects five development and three evaluation IDs by observable behavior, consolidates repeated rows per clip/configuration, and retains a link to the full saved CSV. These handpicked examples cannot establish population prevalence. The current transcript diff does not reproduce the official word-level alignment or imply a phonetic causal mechanism. Feature summaries use saved quantiles, not invented histograms. Development is the only stage for model comparisons/feature selection; independent subgroup analysis is descriptive and the prespecified independent result is fixed. No dataset, training script, model, or previous plot is modified.
 
-The current public-repository CSV headers and selected values were inspected through GitHub. The older uploaded ZIP snapshots did not contain study_v1. JS syntax and the Python validator were tested locally with small synthetic fixtures; full production validation was previously confirmed by the user; browser rendering of this release still requires local review. No fixture data are distributed in this ZIP.
+The current public-repository CSV headers and selected values were inspected through GitHub. The older uploaded ZIP snapshots did not contain study_v1. JS syntax and the Python validator were tested locally with small synthetic fixtures; full production validation was previously confirmed by the user; browser rendering of this release still requires local review. No synthetic fixture data are required by the showcase.
 
 ## Error laboratory update
 
-The curated IDs and qualitative interpretations are stored in `CURATED_CASES` in `dashboard.js`. The calculator uses synthetic edit counts; the transcript display uses a minimum edit-distance alignment with simplified display-token normalization, not the original WER scoring pipeline. No absent prediction is estimated. The smooth-scrolling story patch is included in these replacement files.
+The curated IDs and qualitative interpretations are stored in `CURATED_CASES` in `dashboard.js`. The calculator uses synthetic edit counts; the transcript display uses a minimum edit-distance alignment with simplified display-token normalization, not the original WER scoring pipeline. No absent prediction is estimated. The site includes smooth, scroll-driven research storytelling.
 
 Speaker filters partition the eligible cohort at ±0.0005 MAE (±0.05 percentage points). Near zero is a descriptive visualization threshold, not a significance or equivalence test. With minimum clips set to zero, expected counts (all / improved / worsened / near zero) are development 1166 / 384 / 333 / 449 and evaluation 33 / 13 / 12 / 8 for the inspected production snapshot. Check empty-state messaging and reset.
 
