@@ -1,0 +1,9 @@
+{
+  "smoke": false,
+  "evaluation_included": true,
+  "run_config_sha256": "c1041aed65c5d1bd15f71026ae497b661504bbd44de8fe34040452c26e0f9d23",
+  "selection_sha256": "4a0bcaf8971b3ef4d4875b5b6b3ac7ea81463f7c887f18cfb8378333a00255c0",
+  "train_sha256": "16fb145c39897f8be9e516c47cfd394d2136a47a74d4711b15b2417b8175fd16",
+  "evaluation_sha256": "20c1aa0fba45b0cbcaaf90607503eea0c239812f51f43265cc91427c8f192517",
+  "visualize_sha256": "e42f1a16fde32526aa99375ab4791da9db43b67cfaab50632f52c8330172ffa6"
+}

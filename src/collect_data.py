@@ -28,12 +28,33 @@ DATASET_OPTIONS = {
     'test-clean': ('clean', 'test'),
 }
 EXPECTED_CLIPS = dict(zip(DATASET_OPTIONS, [148688, 2939, 2864, 2703, 2620]))
+# base.en is the study model; tiny.en and small.en support the cross-model comparison.
+MODEL_OPTIONS = ('tiny.en', 'base.en', 'small.en')
+PRECISION_OPTIONS = ('auto', 'fp32')
 RAW_COLUMNS = ['audio_id', 'speaker_id', 'chapter_id', 'reference_text',
                'predicted_text', 'wer', 'avg_logprob', 'reference_words',
                'word_errors', 'audio_seconds', 'processing_seconds',
                'substitutions', 'deletions', 'insertions']
 SEED = 42
 NORMALIZATION = 'whisper_english_with_joined_letter_hyphens_v1'
+CONFIDENCE = 'duration-weighted segment avg_logprob'
+
+
+def average_logprob(segments):
+    """Clip confidence: Whisper's segment avg_logprob weighted by segment duration.
+
+    Same definition as the October tool that produced the legacy train-other-500
+    transcripts (transcribe_selection.py, commit 01fbd7d), so train and test agree.
+    No speech segments means no score (None), rather than perfect confidence.
+    """
+    weighted = duration = 0.0
+    for segment in segments:
+        start, end, value = (float(segment[key]) for key in ('start', 'end', 'avg_logprob'))
+        if not all(math.isfinite(x) for x in (start, end, value)) or start < 0 or end < start or value > 0:
+            raise ValueError('Invalid Whisper confidence segment.')
+        weighted += (end - start) * value
+        duration += end - start
+    return weighted / duration if duration else None
 
 
 def inference_settings(fp16):
@@ -67,14 +88,17 @@ def calculate_errors(reference, prediction, normalizer):
     return result['wer'], result['reference_words'], result['word_errors']
 
 
-def select_device(requested, torch):
+def select_device(requested, torch, precision='auto'):
+    """Return (device, fp16). 'auto' precision uses FP16 on CUDA; 'fp32' never does."""
     if requested not in ('auto', 'cpu', 'cuda'):
         raise ValueError('Device must be auto, cpu or cuda.')
+    if precision not in PRECISION_OPTIONS:
+        raise ValueError('Precision must be auto or fp32.')
     available = torch.cuda.is_available()
     if requested == 'cuda' and not available:
         raise RuntimeError('CUDA requested but unavailable.')
     device = 'cuda' if requested == 'cuda' or (requested == 'auto' and available) else 'cpu'
-    return device, device == 'cuda'
+    return device, device == 'cuda' and precision == 'auto'
 
 
 def metadata_path(path):
@@ -200,7 +224,7 @@ def collect_rows(dataset, transcribe, output_file, config, resume=False):
 
 
 def collect_data(dataset_name, model_name, limit, output_file, device='auto',
-                 resume=False, revision=DATASET_REVISION):
+                 resume=False, revision=DATASET_REVISION, precision='auto'):
     output_file = Path(output_file)
     if output_file.exists():
         raise FileExistsError(output_file)
@@ -211,11 +235,14 @@ def collect_data(dataset_name, model_name, limit, output_file, device='auto',
         raise FileExistsError(metadata_path(output_file))
     if output_file.with_name(output_file.name + '.partial.csv').exists():
         raise FileExistsError('Legacy partial CSV cannot be safely resumed; choose a new output path.')
-    if dataset_name not in DATASET_OPTIONS or model_name != 'base.en':
-        raise ValueError('Use a supported LibriSpeech split and Whisper base.en.')
+    if dataset_name not in DATASET_OPTIONS or model_name not in MODEL_OPTIONS:
+        raise ValueError(f'Use a supported LibriSpeech split and one of {MODEL_OPTIONS}.')
+    if precision not in PRECISION_OPTIONS:
+        raise ValueError('Precision must be auto or fp32.')
     if limit is not None and not 0 < limit <= EXPECTED_CLIPS[dataset_name]:
         raise ValueError('Invalid clip limit.')
-    canonical = {f'{split}_base.en_results.csv': split for split in DATASET_OPTIONS}
+    canonical = {f'{split}_{model}_results.csv': split
+                 for split in DATASET_OPTIONS for model in MODEL_OPTIONS}
     if output_file.name in canonical and (limit is not None or dataset_name != canonical[output_file.name]):
         raise ValueError('A smoke sample or different split must not use a full-dataset filename.')
     if not re.fullmatch(r'[0-9a-f]{40}', revision):
@@ -227,14 +254,14 @@ def collect_data(dataset_name, model_name, limit, output_file, device='auto',
     from datasets import load_dataset, Audio
     from whisper.normalizers import EnglishTextNormalizer
 
-    device, fp16 = select_device(device, torch)
+    device, fp16 = select_device(device, torch, precision)
     config_name, split = DATASET_OPTIONS[dataset_name]
     settings = inference_settings(fp16)
     config = {'schema_version': 2, 'dataset_repo': DATASET_REPO, 'revision': revision,
               'dataset': dataset_name, 'dataset_config': config_name, 'split': split,
               'model': model_name, 'limit': limit,
               'expected_clips': limit if limit is not None else EXPECTED_CLIPS[dataset_name],
-              'device': device, 'inference': settings, 'seed': SEED,
+              'device': device, 'inference': settings, 'seed': SEED, 'confidence': CONFIDENCE,
               'normalization': NORMALIZATION, 'collector_sha256': sha256(Path(__file__)),
               'python': platform.python_version(),
               'versions': {name: version(name) for name in
@@ -263,12 +290,10 @@ def collect_data(dataset_name, model_name, limit, output_file, device='auto',
         elapsed = time.perf_counter() - start
         prediction = result['text']
         details = error_details(sample['text'], prediction, normalizer)
-        logprobs = [s['avg_logprob'] for s in result['segments']
-                    if 'avg_logprob' in s and math.isfinite(s['avg_logprob'])]
         return {'audio_id': str(sample['id']), 'speaker_id': str(sample['speaker_id']),
                 'chapter_id': str(sample['chapter_id']), 'reference_text': sample['text'],
                 'predicted_text': prediction, **details,
-                'avg_logprob': sum(logprobs)/len(logprobs) if logprobs else None,
+                'avg_logprob': average_logprob(result['segments']),
                 'audio_seconds': len(audio)/rate, 'processing_seconds': elapsed}
 
     return collect_rows(dataset, transcribe, output_file, config, resume)
@@ -277,7 +302,9 @@ def collect_data(dataset_name, model_name, limit, output_file, device='auto',
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dataset', choices=DATASET_OPTIONS, required=True)
-    parser.add_argument('--model', default='base.en', choices=['base.en'])
+    parser.add_argument('--model', default='base.en', choices=MODEL_OPTIONS)
+    parser.add_argument('--precision', default='auto', choices=PRECISION_OPTIONS,
+                        help='auto: FP16 on CUDA. fp32: match the legacy FP32 train-other-500 transcripts.')
     parser.add_argument('--limit', type=int)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--device', choices=['auto', 'cpu', 'cuda'], default='auto')
@@ -288,7 +315,8 @@ def main():
         parser.error('--limit must be positive and no greater than the split size.')
     suffix = f'sample_{args.limit}' if args.limit is not None else 'results'
     output = args.output or RAW_DIR / f'{args.dataset}_{args.model}_{suffix}.csv'
-    collect_data(args.dataset, args.model, args.limit, output, args.device, args.resume, args.revision)
+    collect_data(args.dataset, args.model, args.limit, output, args.device, args.resume,
+                 args.revision, args.precision)
 
 
 if __name__ == '__main__':

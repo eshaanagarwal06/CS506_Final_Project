@@ -1,0 +1,7 @@
+model,feature_config,fit_seconds,iterations,training_loss,convergence_warning,warnings
+mean,constant,0.0008211999956984073,,,False,
+median,constant,0.001885500008938834,,,False,
+hist_gradient_boosting,text,1.882348799990723,200.0,,False,
+hist_gradient_boosting,text_coverage,0.6122972999874037,200.0,,False,
+hist_gradient_boosting,all,2.9025483000004897,200.0,,False,
+hist_gradient_boosting,text_bigrams,1.44929800000682,200.0,,False,
