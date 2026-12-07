@@ -15,9 +15,9 @@ CS506 final project. We study the errors of OpenAI's Whisper speech recognizer o
 You need Python 3.12 and GNU make. From the repository root:
 
 ```bash
-python -m venv .venv
+python 3.12 -m venv .venv
 source .venv/bin/activate        # Windows Git Bash: source .venv/Scripts/activate
-make setup TORCH_INDEX=https://download.pytorch.org/whl/cpu   # installs every dependency, then checks the environment
+make setup TORCH_SPEC=torch==2.10.0 TORCH_INDEX=https://download.pytorch.org/whl/cpu   # installs every dependency, then checks the environment
 make test                        # 135 unit tests, about a minute
 make figures                     # redraws the report figures from the committed results, seconds
 make reproduce                   # rebuilds every reported result from data/release on CPU, about 1.5 hours
@@ -80,6 +80,18 @@ WER is the number of word substitutions, deletions and insertions divided by the
 **Pronunciations.** Each word gets its first pronunciation in the CMU Pronouncing Dictionary, with stress marks removed. Words the dictionary lacks (mostly names) get a pronunciation guessed by the g2p-en neural model.
 
 All transcripts ship in [`data/release/`](data/release/README.md), so every number below can be rebuilt on an ordinary computer without a GPU.
+
+## Data Cleaning and Validation
+
+Before calculating WER, we normalize both the reference and predicted transcripts using Whisper's English text normalizer. This prevents differences in capitalization, punctuation, number formatting and common abbreviations from being incorrectly counted as recognition errors.
+
+We validate the collected data for missing identifiers, duplicate audio clips, invalid WER values and inconsistent word-error counts. Empty predictions are retained because a recognizer failing to produce a transcript is a valid outcome. WER values above 100% are also retained because insertions can cause the number of errors to exceed the number of reference words.
+
+Reference words missing from CMUdict are processed using grapheme-to-phoneme conversion rather than discarded. Pronunciation sequences and raw-to-processed data consistency are validated before feature extraction.
+
+For word-level analysis, non-alphabetic tokens, primarily numbers introduced by text normalization, are excluded. This removes 35,883 tokens (0.7%) from the training word-level analysis, leaving approximately 4.82 million word tokens.
+
+Finally, we check for overlapping audio and speaker identifiers between training and independent test data. All learned feature statistics are computed using only the training portion of each cross-validation fold to prevent data leakage.
 
 ## Methods
 
