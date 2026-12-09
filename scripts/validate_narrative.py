@@ -1,4 +1,4 @@
-"""Verify the data and derived case file used by Phonetic Lab 3.0. No fitting."""
+"""Verify the data and derived case file used by Phonetic Lab 3.1. No fitting."""
 from pathlib import Path
 import csv
 import json
@@ -168,7 +168,7 @@ def main():
     count=validate_inputs(ROOT,cases,clip_rows)
     for name in ('index.html','lab.html','sentence-lab.html','narrative.js','narrative.css','cases.json','clip_diagnostics.json','styles.css','dashboard.js','vendor/plotly.min.js'):
         require((SITE/name).is_file(),f'Missing website asset: {name}')
-    print(f'PASS Phonetic Lab 3.0: {count} result tables and {len(cases)} verified cross-model examples.')
+    print(f'PASS Phonetic Lab 3.1: {count} result tables and {len(cases)} verified cross-model examples.')
 
 if __name__=='__main__':
     main()

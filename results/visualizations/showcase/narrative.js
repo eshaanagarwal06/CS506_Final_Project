@@ -1,7 +1,7 @@
-/* Phonetic Lab 3.0: read-only presentation of committed research outputs. */
+/* Phonetic Lab 3.1: read-only presentation of committed research outputs. */
 'use strict';
 const $ = id => document.getElementById(id);
-const C = { teal: '#93bcb2', blue: '#829cbb', violet: '#d3ad7c', red: '#d99a9a', muted: '#aeb9bb', grid: '#344044', neutral: '#859295', ink: '#eae8e0' };
+const C = { teal: '#a4c9be', blue: '#8ca9c1', violet: '#d4b580', red: '#dba3a3', muted: '#b1bbba', grid: '#354041', neutral: '#859295', ink: '#ecece5' };
 const N = Number;
 const pct = (v, d = 1) => (100 * N(v)).toFixed(d) + '%';
 const pp = (v, d = 2) => (100 * N(v)).toFixed(d);
@@ -24,8 +24,8 @@ const files = {
     agreement: '../../cross_model/agreement.csv',
     reduction: '../../cross_model/paired_reduction.csv',
     deltas: '../../words/model_deltas.csv',
-    testMetrics: '../../estimation/test_metrics.csv',
     cvMetrics: '../../estimation/cv_summary.csv',
+    testMetrics: '../../estimation/test_metrics.csv',
     testComparisons: '../../estimation/test_comparisons.csv',
     devRanges: '../study_v1/development/wer_ranges.csv', testRanges: '../study_v1/evaluation/wer_ranges.csv',
     devDuration: '../study_v1/development/audio_duration_bins.csv', testDuration: '../study_v1/evaluation/audio_duration_bins.csv',
@@ -132,16 +132,16 @@ function tabs(id, render, initial) {
     buttons.forEach(b => b.addEventListener('click', () => select(b.dataset.view)));
     return { select, start: () => select(selected) };
 }
-const axis = { gridcolor: C.grid, zerolinecolor: C.muted, automargin: true, tickfont: { size: 11 } };
+const axis = { gridcolor: '#293237', gridwidth: 0.6, zerolinecolor: C.muted, automargin: true, tickfont: { size: 12 } };
 async function plot(id, traces, layout = {}) {
     const n = $(id);
     const { xaxis = {}, yaxis = {}, ...other } = layout;
     await Plotly.react(n, traces, {
-        paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
+        autosize: true, paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
         font: { family: 'Geist,system-ui,sans-serif', color: C.muted, size: 12 },
         margin: { l: 42, r: 30, t: 16, b: 50 }, showlegend: false,
-        hoverlabel: { bgcolor: '#1b2226', font: { color: '#eae8e0' } },
-        ...other, xaxis: { ...axis, ...xaxis }, yaxis: { ...axis, ...yaxis }
+        hoverlabel: { bgcolor: '#1d2425', font: { color: '#ecece5' } },
+        ...other, xaxis: { ...axis, showgrid: xaxis.type !== 'category' && !xaxis.ticktext, ...xaxis }, yaxis: { ...axis, ...yaxis }
     }, { responsive: true, displayModeBar: false, displaylogo: false });
 }
 function errorBars(values, low, high) {
@@ -151,7 +151,7 @@ function errorBars(values, low, high) {
 function bars(labels, values, colors, lo, hi, digits = 1, suffix = '') {
     return { type: 'bar', orientation: 'h', y: labels, x: values, marker: { color: colors },
         text: values.map(v => v.toFixed(digits) + suffix), textposition: 'auto',
-        insidetextfont: { color: '#121619', size: 12 }, outsidetextfont: { color: '#eae8e0', size: 11 },
+        insidetextfont: { color: '#141819', size: 12 }, outsidetextfont: { color: '#ecece5', size: 11 },
         error_x: lo && hi ? errorBars(values, lo, hi) : undefined,
         hovertemplate: '%{y}<br>%{x:.' + digits + 'f}' + suffix + '<extra></extra>' };
 }
@@ -169,41 +169,8 @@ async function hypothesis() {
         const v = N(r.delta_mae) * 100, lo = N(r.delta_ci_low) * 100, hi = N(r.delta_ci_high) * 100;
         await plot('hypothesis-plot', [{ type: 'scatter', mode: 'markers', x: [v], y: [0], marker: { size: 12, color: C.teal }, error_x: errorBars([v], [lo], [hi]),
                 customdata: [[lo, hi]], hovertemplate: 'Improvement %{x:.4f} pp<br>95% CI %{customdata[0]:.4f} to %{customdata[1]:.4f}<extra></extra>' }], { xaxis: { range: [-max, max], title: { text: 'Change in MAE (pp) · positive is better' }, zeroline: true, zerolinewidth: 2 }, yaxis: { range: [-1, 1], showticklabels: false, showgrid: false, zeroline: false }, margin: { l: 16, r: 16, t: 12, b: 50 } });
-        set('hypothesis-note', (stage === 'evaluation' ? 'Frozen independent comparison, 33 speakers; paired sign-flip p = ' + N(r.p_value).toFixed(3) : 'Speaker-grouped out-of-fold development, 1,166 speakers') + '. The 95% speaker-bootstrap interval spans zero (' + pp(r.delta_ci_low, 3) + ' to ' + pp(r.delta_ci_high, 3) + ' pp). No detectable incremental gain; this is not proof of equivalence.');
+        set('hypothesis-note', (stage === 'evaluation' ? 'Frozen independent comparison, '+integer(D.testData[0].speakers)+' speakers; paired sign-flip p = ' + N(r.p_value).toFixed(3) : 'Speaker-grouped out-of-fold development, '+integer(D.devData[0].speakers)+' speakers') + '. The 95% speaker-bootstrap interval spans zero (' + pp(r.delta_ci_low, 3) + ' to ' + pp(r.delta_ci_high, 3) + ' pp). No detectable gain; not an equivalence test.');
     }).start();
-}
-async function lab() {
-    const map = { 'L -> L+C': 'Lexical → + confusability', 'L -> L+S': 'Lexical → + sounds', 'L+C -> L+C+S': 'Confusability → + sounds', 'L+S -> L+C+S': 'Sounds → + confusability', 'L+P -> L+S (extra)': 'Phone count → sound identity' };
-    const wordTab = tabs('lab-word-views', async (g) => {
-        const r = D.deltas.filter(x => x.grouping === g && x.model === 'boosting'), v = r.map(x => N(x.delta_log_loss)), lo = r.map(x => N(x.ci_low)), hi = r.map(x => N(x.ci_high));
-        await plot('lab-word-plot', [{ type: 'scatter', mode: 'markers', x: v, y: r.map(x => map[x.comparison] || x.comparison), marker: { color: lo.map(x => x > 0 ? C.teal : C.neutral), size: 9 }, error_x: errorBars(v, lo, hi), customdata: r.map((x, i) => [lo[i], hi[i], pct(x.relative_to_control, 2)]), hovertemplate: '%{y}<br>Δ log-loss %{x:.5f}<br>95% CI %{customdata[0]:.5f}–%{customdata[1]:.5f}<br>%{customdata[2]} relative improvement<extra></extra>' }], { xaxis: { title: { text: 'Held-out log-loss reduction' }, zeroline: true }, yaxis: { autorange: 'reversed', showgrid: false } });
-        set('lab-word-note', g === 'word_type' ? 'Unseen word types: each sound representation improves lexical controls slightly, but neither has a detectable additional gain beyond the other.' : 'Unseen speakers: word types can recur across folds. Gains are larger than with word-type holdouts.');
-    });
-    const estimationTab = tabs('lab-estimate-views', async (stage) => {
-        const source = D[stage + 'Metrics'], r = source.filter(x => x.model === 'hist_gradient_boosting' || x.model === 'median' || x.model === 'mean');
-        const names = { median_constant: 'Median baseline', mean_constant: 'Mean baseline', reference_text: 'Reference features', confidence_only: 'Confidence + duration', hypothesis_text: 'Output text only', hypothesis_all: 'Full reference-free', upper_bound: 'Combined' };
-        const v = r.map(x => 100 * N(x.mae)), lo = r.map(x => 100 * N(x.mae_ci_low)), hi = r.map(x => 100 * N(x.mae_ci_high));
-        await plot('lab-estimate-plot', [bars(r.map(x => names[x.config] || x.config), v, r.map(x => x.config === 'hypothesis_all' ? C.teal : x.model === 'median' || x.model === 'mean' ? C.neutral : C.blue), lo, hi, 2)], horizontal(Math.max(...hi) * 1.16, 'MAE (percentage points)'));
-        set('lab-estimate-note', stage === 'test' ? 'Independent test, fixed gradient boosting configuration; no selection on test.' : 'Speaker-grouped out-of-fold development; intervals resample speakers.');
-    });
-    const crossTab = tabs('lab-cross-views', async (view) => {
-        if (view === 'wer') {
-            const r = D.wer, x = r.map(v => 100 * N(v.corpus_wer));
-            await plot('lab-cross-plot', [bars(r.map(x => x.model), x, [C.neutral, C.blue, C.teal], r.map(x => 100 * N(x.corpus_wer_ci_low)), r.map(x => 100 * N(x.corpus_wer_ci_high)), 1, '%')], horizontal(20, 'Corpus WER (%)'));
-        }
-        else {
-            const r = D.agreement, labels = r.map(x => x.model_a + ' / ' + x.model_b);
-            if (view === 'rank')
-                await plot('lab-cross-plot', [{ type: 'bar', orientation: 'h', y: labels, x: r.map(x => N(x.clip_spearman)), name: 'Clip ranks', marker: { color: C.blue } }, { type: 'bar', orientation: 'h', y: labels, x: r.map(x => N(x.speaker_spearman)), name: 'Speaker ranks', marker: { color: C.teal } }], { ...horizontal(1, 'Spearman correlation'), barmode: 'group', showlegend: true, legend: { orientation: 'h', y: 1.1 }, margin: { l: 8, r: 20, t: 35, b: 45 } });
-            else
-                await plot('lab-cross-plot', [bars(labels, r.map(x => 100 * N(x.worst10_overlap)), C.teal, null, null, 1, '%')], { ...horizontal(100, 'Worst 10% overlap (%)'), shapes: [{ type: 'line', x0: 10, x1: 10, yref: 'paper', y0: 0, y1: 1, line: { color: C.muted, dash: 'dot' } }] });
-        }
-        set('lab-cross-note', view === 'overlap' ? 'Dashed line: 10% expected overlap by chance.' : 'Comparisons use the same independent test recordings and speakers.');
-    });
-    const areas = { word: ['word-evidence', wordTab], estimate: ['estimation-evidence', estimationTab], cross: ['model-evidence', crossTab] };
-    const fromHash = Object.keys(areas).find(k => '#' + areas[k][0] === location.hash) || 'word';
-    await tabs('lab-areas', async (v) => { for (const [k, [id]] of Object.entries(areas))
-        $(id).hidden = k !== v; await areas[v][1].start(); }, fromHash).start();
 }
 async function dataset() {
     const dev = D.devData[0], test = D.testData[0];
@@ -212,8 +179,8 @@ async function dataset() {
         if (view === 'wer') {
             set('dataset-title','Independent recordings have higher mean clip WER');
             const traces = [['Development', D.devRanges, C.blue], ['Independent test', D.testRanges, C.teal]].map(([name, r, color]) => { const n = r.reduce((a, b) => a + N(b.clips), 0); return { type: 'bar', name, x: r.map(x => x.wer_range), y: r.map(x => 100 * N(x.clips) / n), customdata: r.map(x => integer(x.clips)), marker: { color }, hovertemplate: '%{x}<br>%{y:.2f}% of split<br>%{customdata} clips<extra>' + name + '</extra>' }; });
-            await plot('dataset-plot', traces, { barmode: 'group', showlegend: true, legend: { orientation: 'h', y: 1.12 }, margin: { l: 42, r: 15, t: 35, b: 60 }, xaxis: { type: 'category', title: { text: 'Observed WER (proportion)' }, tickangle: -18 }, yaxis: { title: { text: 'Share of split (%)' }, rangemode: 'tozero' } });
-            set('dataset-note', 'WER above 100% is valid when insertions are numerous. Independent data are harder on average; the share of error-free clips can also differ across splits. Hover to see exact counts.');
+            await plot('dataset-plot', traces, { barmode: 'group', showlegend: true, legend: { orientation: 'h', y: 1.12 }, margin: { l: 42, r: 15, t: 35, b: 60 }, xaxis: { type: 'category', title: { text: 'WER' }, tickvals: traces[0].x, ticktext: traces[0].x.map(range=>range==='0'?'0%':range.replace(/([0-9]*\.?[0-9]+)/g,v=>Math.round(100*N(v))+'%')), tickangle: 0 }, yaxis: { title: { text: 'Share of split (%)' }, rangemode: 'tozero' } });
+            set('dataset-note', 'Within-split shares; WER may exceed 100%.');
         }
         else {
             const traces = [['Development', D.devDuration, C.blue], ['Independent test', D.testDuration, C.teal]].map(([name, r, color]) => { const n = r.reduce((a, b) => a + N(b.count), 0); return { type: 'scatter', mode: 'lines', name, x: r.flatMap(x => [N(x.left), N(x.right)]), y: r.flatMap(x => Array(2).fill(100 * N(x.count) / (n * (N(x.right) - N(x.left))))), customdata: r.flatMap(x => Array(2).fill([N(x.left).toFixed(2), N(x.right).toFixed(2), integer(x.count)])), marker: { color, size: 5 }, line: { color, width: 2 }, hovertemplate: '%{customdata[0]}–%{customdata[1]} s<br>%{y:.2f}% per second<br>%{customdata[2]} clips<extra>' + name + '</extra>' }; });
@@ -237,7 +204,7 @@ async function families() {
         else {
             const r = names.map(m => D.development.find(x => x.control_model === m && x.extended_config === 'all')), v = r.map(x => 100 * N(x.delta_mae)), lo = r.map(x => 100 * N(x.delta_ci_low)), hi = r.map(x => 100 * N(x.delta_ci_high));
             await plot('families-plot', [{ type: 'scatter', mode: 'markers', x: v, y: labels, marker: { size: 10, color: names.map(m => m === 'hist_gradient_boosting' ? C.teal : C.blue) }, error_x: errorBars(v, lo, hi), customdata: r.map((x, i) => [lo[i], hi[i]]), hovertemplate: '%{y}<br>%{x:.4f} pp improvement<br>95% CI %{customdata[0]:.4f} to %{customdata[1]:.4f}<extra></extra>' }], { xaxis: { title: { text: 'Paired MAE reduction (pp)' }, zeroline: true }, yaxis: { autorange: 'reversed', showgrid: false } });
-            set('families-note', 'Development-only contrasts with speaker-bootstrap intervals. Some weaker families gain slightly, but the best family has a near-zero increment. This is exploratory evidence; the fixed independent comparison is above.');
+            set('families-note', 'Development-only contrasts with speaker-bootstrap intervals. Some weaker families gain slightly, but the best family has a near-zero increment. The fixed independent comparison is on the research story.');
         }
     }).start();
 }
@@ -245,13 +212,13 @@ const deltaNames = { 'L -> L+C': 'Lexical → + confusability', 'L -> L+S': 'Lex
 async function confusionMatrix(root) {
     const chart = node('div', undefined, 'chart matrix-chart');
     chart.id = 'sound-matrix';
-    root.append(chart);
+    const scroll = node('div', undefined, 'matrix-scroll'); scroll.append(chart); root.append(scroll);
     const detail = node('p', 'Select a cell to inspect a recorded consonant substitution.', 'readout');
     root.append(detail);
     const r = D.consonantMatrix, phones = Object.keys(r[0]).filter(k => k !== ''), labels = r.map(x => x['']);
     const counts = r.map(x => phones.map(p => N(x[p])));
-    const shares = counts.map(row => { const n = row.reduce((a, b) => a + b, 0); return row.map((v, j) => phones[j] === labels[counts.indexOf(row)] ? null : n ? 100 * v / n : 0); });
-    await plot('sound-matrix', [{ type: 'heatmap', x: phones, y: labels, z: shares, customdata: counts, colorscale: [[0, '#1b2226'], [.25, '#385352'], [1, C.teal]], colorbar: { title: { text: 'Row %' }, thickness: 12 }, hoverongaps: false, hovertemplate: 'Reference %{y} → %{x}<br>%{customdata} substitutions<br>%{z:.1f}% of row<extra></extra>' }], { margin: { l: 45, r: 18, t: 10, b: 55 }, xaxis: { title: { text: 'Hypothesis consonant' }, tickangle: -45, side: 'bottom' }, yaxis: { title: { text: 'Reference consonant' }, autorange: 'reversed' } });
+    const shares = counts.map((row,i) => { const n = row.reduce((a,b)=>a+b,0); return row.map((v,j)=>phones[j]===labels[i]?null:n?100*v/n:0); });
+    await plot('sound-matrix', [{ type: 'heatmap', x: phones, y: labels, z: shares, customdata: counts, zmin:0, zmax:Math.max(1,...shares.flat().filter(Number.isFinite)), colorscale: [[0, '#1d2425'], [.25, '#385352'], [1, C.teal]], colorbar: { title: { text: 'Row %' }, thickness: 12 }, hoverongaps: false, hovertemplate: 'Reference %{y} → %{x}<br>%{customdata} substitutions<br>%{z:.1f}% of row<extra></extra>' }], { margin: { l: 45, r: 18, t: 10, b: 55 }, xaxis: { title: { text: 'Hypothesis consonant' }, tickangle: -45, side: 'bottom' }, yaxis: { title: { text: 'Reference consonant' }, autorange: 'reversed' } });
     if (chart.on)
         chart.on('plotly_click', e => { const q = e.points[0]; detail.textContent = q.y + ' → ' + q.x + ' · ' + integer(q.customdata) + ' observed substitutions · ' + N(q.z).toFixed(1) + '% of substitutions away from ' + q.y + ' to another consonant.'; });
     set('matrix-note', 'Row-normalized observed consonant-to-consonant substitution counts. Each row is conditional on a consonant being substituted with another consonant, not a probability of error for all occurrences. Diagonal zeros are structural; the plot excludes correct recognitions.');
@@ -336,22 +303,6 @@ const colors = [C.blue, C.violet, C.teal];
 function onPlot(id, callback) { const chart = $(id); chart.removeAllListeners?.('plotly_click'); chart.on?.('plotly_click', callback); }
 function selectedButton(id, value) { for (const b of $(id).querySelectorAll('button[data-view]'))
     b.setAttribute('aria-pressed', String(b.dataset.view === value)); }
-function lazy(id, render) { const el = $(id); let started = false; el.addEventListener('toggle', async () => { if (!el.open)
-    return; try {
-    if (!started) {
-        await render();
-        started = true;
-    }
-    else {
-        if (id === 'persistence-detail' && refreshPersistence)
-            await refreshPersistence();
-        for (const plot of el.querySelectorAll('.js-plotly-plot'))
-            await Plotly.Plots.resize(plot);
-    }
-}
-catch (e) {
-    fail(e);
-} }); }
 function options(id, items, onChange) { const el = $(id); el.replaceChildren(...items.map(([value, label]) => { const o = node('option', label); o.value = value; return o; })); el.addEventListener('change', () => onChange(el.value)); }
 function intervalTrace(rows, labels, center, low, high, color, scale = 1) { const v = rows.map(r => N(r[center]) * scale), lo = rows.map(r => N(r[low]) * scale), hi = rows.map(r => N(r[high]) * scale); return { type: 'scatter', mode: 'markers', x: v, y: labels, marker: { color, size: 9 }, error_x: errorBars(v, lo, hi), customdata: rows.map((r, i) => [lo[i], hi[i]]), hovertemplate: '%{y}<br>%{x:.4f}<br>95% CI %{customdata[0]:.4f} to %{customdata[1]:.4f}<extra></extra>' }; }
 // Illustrative raw-word alignment; authoritative scoring remains in the CSV.
@@ -386,7 +337,7 @@ async function word() {
     set('word-key', (rare.rate / common.rate).toFixed(1) + '×');
     set('word-support', pct(rare.rate) + ' error for rare words vs ' + pct(common.rate) + ' for common words.');
     set('word-note', 'Zipf 3 = once per million words; 6 = once per thousand. Frequency-list OOV: ' + pct(oov.rate) + ' error (' + integer(oov.n) + ' tokens).');
-    let selected = '4-5';
+    let selected = '<3';
     const y = f.map(r => N(r.rate) * 100), max = Math.ceil(Math.max(...D.density.filter(r => r.rate !== '').map(r => 100 * N(r.ci_high))) / 10) * 10;
     const buttonRoot = $('frequency-bands');
     for (const b of bands) {
@@ -403,14 +354,25 @@ async function word() {
     await plot('adjusted-plot', [intervalTrace(rows, terms.map(x => x[1]), 'odds_ratio', 'ci_low', 'ci_high', rows.map(r => N(r.ci_low) > 1 ? C.teal : C.neutral))], { xaxis: { type: 'log', title: { text: 'Adjusted odds ratio' }, tickvals: [.7, .8, 1, 1.2, 1.5] }, yaxis: { autorange: 'reversed', showgrid: false }, shapes: [{ type: 'line', x0: 1, x1: 1, yref: 'paper', y0: 0, y1: 1, line: { color: C.muted, dash: 'dot' } }], annotations: rows.map((r, i) => ({ x: Math.log10(N(r.odds_ratio)), y: terms[i][1], text: N(r.odds_ratio).toFixed(2), showarrow: false, yshift: 13, font: { color: C.ink, size: 11 } })) });
 }
 async function generalize() { const order = Object.keys(deltaNames); const traces = ['speaker', 'word_type'].map((g, i) => { const rows = order.map(k => D.deltas.find(r => r.grouping === g && r.model === 'boosting' && r.comparison === k)); const t = intervalTrace(rows, order.map((k, j) => j + (i ? 0.13 : -0.13)), 'delta_log_loss', 'ci_low', 'ci_high', i ? C.teal : C.blue); return { ...t, name: i ? 'Unseen words' : 'Unseen speakers', marker: { ...t.marker, symbol: i ? 'diamond' : 'circle' }, hovertemplate: '%{x:.5f} log-loss gain<br>95% CI %{customdata[0]:.5f} to %{customdata[1]:.5f}<extra>' + (i ? 'Unseen words' : 'Unseen speakers') + '</extra>' }; }); await plot('generalize-plot', traces, { showlegend: true, legend: { orientation: 'h', y: 1.12 }, xaxis: { title: { text: 'Held-out log-loss reduction' }, zeroline: true }, yaxis: { tickvals: order.map((_, i) => i), ticktext: order.map(k => deltaNames[k]), autorange: 'reversed', showgrid: false }, margin: { l: 15, r: 20, t: 42, b: 48 } }); set('generalize-note', 'Both representations help on unseen words, but neither shows a detectable extra gain after the other is included. Word-type intervals resample word types, not speakers.'); }
-async function sounds() { const list = D.same, root = $('sound-content'); let index = 0; const specimen = node('div', undefined, 'specimen'), pair = node('div', undefined, 'specimen-pair'), pron = node('div', undefined, 'shared-pronunciation'), nav = node('div', undefined, 'example-nav'), prev = node('button', '← Previous'), next = node('button', 'Next →'), count = node('span', undefined, 'caption'); prev.type = next.type = 'button'; nav.append(prev, count, next); specimen.append(pair, pron, nav); root.replaceChildren(specimen); function render() { const r = list[index]; pair.replaceChildren(...[['Reference', r.ref_word], ['Whisper', r.hyp_word]].map(([l, w]) => { const b = node('div'); b.append(node('span', l, 'eyebrow'), node('strong', w)); return b; })); pron.textContent = r.pronunciation.split(' ').join(' · '); count.textContent = integer(r.count) + ' substitutions · ' + (index + 1) + '/' + list.length; prev.disabled = index === 0; next.disabled = index === list.length - 1; } prev.onclick = () => { index = Math.max(0, index - 1); render(); }; next.onclick = () => { index = Math.min(list.length - 1, index + 1); render(); }; render(); const r = D.distance, total = r.reduce((s, x) => s + N(x.count), 0); await plot('distance-plot', r.map((x, i) => ({ type: 'bar', orientation: 'h', x: [100 * N(x.share)], y: [''], name: x.category, marker: { color: [C.teal, C.blue, C.neutral][i] }, text: [pct(x.share)], textposition: 'inside', insidetextfont: { color: '#121619', size: 12 }, customdata: [[integer(x.count), pct(x.ci_low), pct(x.ci_high)]], hovertemplate: '%{fullData.name}<br>%{x:.1f}% · %{customdata[0]} substitutions<br>95% CI %{customdata[1]}–%{customdata[2]}<extra></extra>' })), { barmode: 'stack', showlegend: false, annotations: r.map((x, i) => ({ xref: 'x', yref: 'paper', x: 100 * (r.slice(0, i).reduce((s, d) => s + N(d.share), 0) + N(x.share) / 2), y: 0, text: ['Identical', 'One phone', '2+ phones'][i], showarrow: false, yshift: -14, xanchor: i === 0 ? 'left' : 'center', font: { size: 11, color: C.muted } })), xaxis: { range: [0, 100], visible: false }, yaxis: { visible: false }, margin: { l: 0, r: 0, t: 10, b: 55 } }); set('sound-note', integer(total) + ' substitutions with pronunciations on both sides. Identical dictionary pronunciation does not establish acoustic correctness.'); const props = [['keep_manner', 'Same manner'], ['keep_place', 'Same place'], ['keep_voicing', 'Same voicing'], ['differ_only_voicing', 'Only voicing differs']], rows = props.map(([k]) => D.similarity.find(r => r.property === k)), v = rows.at(-1); set('consonant-title', pct(v.observed) + ' differ only in voicing.'); set('consonant-note', 'Against ' + pct(v.chance) + ' under the saved chance model; for example P and B share place and manner.'); const labels = props.map(x => x[1]), traces = []; for (let i = 0; i < rows.length; i++)
+async function sounds() { const list = D.same, root = $('sound-content'); let index = 0; const specimen = node('div', undefined, 'specimen'), pair = node('div', undefined, 'specimen-pair'), pron = node('div', undefined, 'shared-pronunciation'), nav = node('div', undefined, 'example-nav'), prev = node('button', '← Previous'), next = node('button', 'Next →'), count = node('span', undefined, 'caption'); prev.type = next.type = 'button'; nav.append(prev, count, next); specimen.append(pair, pron, nav); root.replaceChildren(specimen); function render() { const r = list[index]; pair.replaceChildren(...[['Reference', r.ref_word], ['Whisper', r.hyp_word]].map(([l, w]) => { const b = node('div'); b.append(node('span', l, 'eyebrow'), node('strong', w)); return b; })); pron.textContent = r.pronunciation.split(' ').join(' · '); count.textContent = integer(r.count) + ' substitutions · ' + (index + 1) + '/' + list.length; prev.disabled = index === 0; next.disabled = index === list.length - 1; } prev.onclick = () => { index = Math.max(0, index - 1); render(); }; next.onclick = () => { index = Math.min(list.length - 1, index + 1); render(); }; render(); const r = D.distance, total = r.reduce((s, x) => s + N(x.count), 0); // A native proportion strip keeps labels legible even on a phone.
+    const distance = $('distance-plot'), strip = node('div', undefined, 'distance-strip'), keys = node('div', undefined, 'distance-keys');
+    r.forEach((x,i)=>{
+        const color=[C.teal,C.blue,C.neutral][i], segment=node('div'), key=node('div');
+        segment.style.flexGrow=N(x.share); segment.style.background=color;
+        segment.title=x.category+' · '+pct(x.share)+' · '+integer(x.count)+' substitutions';
+        key.append(node('strong',pct(x.share)),node('span',x.category)); key.style.borderTopColor=color;
+        strip.append(segment);keys.append(key);
+    });
+    distance.replaceChildren(strip,keys);
+    set('sound-note', integer(total) + ' substitutions with pronunciations on both sides. Identical dictionary pronunciation does not establish acoustic correctness.'); const props = [['keep_manner', 'Same manner'], ['keep_place', 'Same place'], ['keep_voicing', 'Same voicing'], ['differ_only_voicing', 'Only voicing differs']], rows = props.map(([k]) => D.similarity.find(r => r.property === k)), v = rows.at(-1); set('consonant-title', pct(v.observed) + ' differ only in voicing.'); set('consonant-note', 'Against ' + pct(v.chance) + ' under the saved chance model; for example P and B share place and manner.'); const labels = props.map(x => x[1]), traces = []; for (let i = 0; i < rows.length; i++)
     traces.push({ type: 'scatter', mode: 'lines', x: [100 * N(rows[i].chance), 100 * N(rows[i].observed)], y: [labels[i], labels[i]], line: { color: C.neutral, width: 2 }, hoverinfo: 'skip' }); for (const [key, color, symbol] of [['chance', C.neutral, 'circle-open'], ['observed', C.teal, 'circle']])
     traces.push({ type: 'scatter', mode: 'markers+text', name: key, x: rows.map(r => 100 * N(r[key])), y: labels, text: rows.map(r => pct(r[key])), textposition: key === 'chance' ? 'bottom center' : 'top center', textfont: { size: 11, color }, marker: { color, symbol, size: 9 }, hovertemplate: '%{y}: %{x:.1f}% ' + key + '<extra></extra>' }); await plot('sound-chart', traces, { xaxis: { range: [0, 60], ticksuffix: '%' }, yaxis: { autorange: 'reversed', showgrid: false }, margin: { l: 10, r: 20, t: 15, b: 35 } }); }
 // Source labels match the combined Q1/Q3 export exactly.
 const predictionRows = [['Guess the training median', 'Median guess', 'Baseline', C.neutral], ['Correct transcript: length and word rarity', 'Reference: text', 'Correct transcript', C.blue], ['+ share of words missing from the dictionary', '+ Dictionary coverage', 'Correct transcript', C.blue], ['+ phonetic features (sounds, sound pairs, clusters)', '+ Phonetics', 'Correct transcript', C.blue], ["Whisper's confidence and clip length only (no reference)", 'Confidence + duration', 'No reference', C.teal], ["Whisper's output text, confidence and clip length (no reference)", '+ Output text', 'No reference', C.teal], ["Whisper's output plus the correct-transcript features", 'Both sources', 'Research benchmark', C.violet]];
 async function prediction() { const rows = predictionRows.map(([key, label, group, color]) => ({ ...D.summary.find(r => r.predictor.trim() === key), label, group, color, key })), labels = rows.map(r => r.label), vals = rows.map(r => 100 * N(r.mae)), lo = rows.map(r => 100 * N(r.ci_low)), hi = rows.map(r => 100 * N(r.ci_high)); set('prediction-key', pct(1 - N(rows[5].mae) / N(rows[0].mae))); let selected = 5; options('prediction-choice', rows.map((r, i) => [String(i), r.label]), v => select(N(v)).catch(fail)); async function select(i) { selected = i; $('prediction-choice').value = String(i); const r = rows[i]; set('prediction-detail', r.group + ' · ' + r.key + ' · ' + pp(r.mae, 3) + ' pp MAE.'); const traces = []; for (const ids of [[1, 2, 3], [4, 5]])
     traces.push({ type: 'scatter', mode: 'lines', x: ids.map(j => vals[j]), y: ids.map(j => labels[j]), line: { color: rows[ids[0]].color, width: 1.5 }, hoverinfo: 'skip' }); traces.push({ type: 'scatter', mode: 'markers+text', x: vals, y: labels, customdata: rows.map((x, j) => [j, lo[j], hi[j], x.group]), marker: { color: rows.map(x => x.color), size: rows.map((_, j) => j === selected ? 13 : 8), line: { color: C.ink, width: rows.map((_, j) => j === selected ? 1.5 : 0) } }, error_x: errorBars(vals, lo, hi), text: vals.map(v => v.toFixed(2)), textposition: 'top center', textfont: { size: 11, color: C.ink }, hovertemplate: '%{y}<br>%{x:.3f} pp MAE<br>95% CI %{customdata[1]:.3f}–%{customdata[2]:.3f}<br>%{customdata[3]}<extra></extra>' }); await plot('prediction-plot', traces, { xaxis: { title: { text: 'MAE (pp)' }, range: [Math.floor(Math.min(...lo)) - 0.2, Math.ceil(Math.max(...hi)) + .2] }, yaxis: { categoryorder: 'array', categoryarray: labels, autorange: 'reversed', showgrid: false }, margin: { l: 10, r: 18, t: 25, b: 45 } }); onPlot('prediction-plot', e => { const i = e.points[0].customdata?.[0]; if (Number.isInteger(i))
-    select(i).catch(fail); }); } await select(5); const q1 = D.evaluation.find(r => r.status === 'primary_independent'), q3 = D.testComparisons.find(r => r.model === 'hist_gradient_boosting' && r.first === 'reference_text' && r.second === 'hypothesis_all'), r = [q1, q3], pairedLabels = ['Add phonetics', 'Reference-free vs reference']; await plot('paired-plot', [intervalTrace(r, pairedLabels, 'delta_mae', 'delta_ci_low', 'delta_ci_high', [C.neutral, C.teal], 100)], { xaxis: { title: { text: 'Paired reduction in MAE (pp)' }, zeroline: true, zerolinewidth: 1.5 }, yaxis: { autorange: 'reversed', showgrid: false }, margin: { l: 8, r: 18, t: 10, b: 50 }, annotations: r.map((x, i) => ({ x: 100 * N(x.delta_mae), y: pairedLabels[i], text: pp(x.delta_mae, 3), showarrow: false, yshift: 15, font: { color: C.ink, size: 11 } })) }); set('prediction-note', '95% speaker-bootstrap intervals. Reference-free gain: ' + pp(q3.delta_mae) + ' pp (p = ' + N(q3.p_value).toFixed(4) + '); phonetic increment p = ' + N(q1.p_value).toFixed(3) + '.'); }
+    select(i).catch(fail); }); } await select(5); await pairedComparison(); }
+async function pairedComparison() { const q1 = D.evaluation.find(r => r.status === 'primary_independent'), q3 = D.testComparisons.find(r => r.model === 'hist_gradient_boosting' && r.first === 'reference_text' && r.second === 'hypothesis_all'), r = [q1, q3], pairedLabels = ['Add phonetics', 'Reference-free vs reference']; if ($('paired-plot')) await plot('paired-plot', [intervalTrace(r, pairedLabels, 'delta_mae', 'delta_ci_low', 'delta_ci_high', [C.neutral, C.teal], 100)], { xaxis: { title: { text: 'Paired reduction in MAE (pp)' }, range: [Math.min(0,...r.map(x=>100*N(x.delta_ci_low)))-.08,Math.max(0,...r.map(x=>100*N(x.delta_ci_high)))+.15], zeroline: true, zerolinewidth: 1.5 }, yaxis: { autorange: 'reversed', showgrid: false }, margin: { l: 8, r: 18, t: 10, b: 50 }, annotations: r.map((x, i) => ({ x: 100 * N(x.delta_mae), y: pairedLabels[i], text: pp(x.delta_mae, 3), showarrow: false, yshift: 15, font: { color: C.ink, size: 11 } })) }); set('prediction-note', 'Reference-free gain over reference features: ' + pp(q3.delta_mae) + ' pp (95% CI ' + pp(q3.delta_ci_low) + '–' + pp(q3.delta_ci_high) + '; p = ' + N(q3.p_value).toFixed(4) + ').'); }
 function review() {
     const keys = ['random', 'reference_text', 'confidence_only', 'hypothesis_all'], labels = ['Random (expected)', 'Reference features', 'Confidence + duration', 'Full reference-free'], rows = keys.map(k => D.practical.find(r => r.model === 'hist_gradient_boosting' && r.config === k)), random = N(rows[3].triage_random_expected), values = rows.map((r, i) => i === 0 ? random : N(r.triage_precision_top10)), root = $('review-methods');
     let active = 3;
@@ -426,21 +388,25 @@ function review() {
         buttons.push(b);
     }
     root.replaceChildren(...buttons);
-    set('review-summary', 'Reference-based ranking is a research benchmark; it requires a correct transcript.');
+    set('review-summary', 'Compare ranking precision when reviewing 10% of clips. Reference features are a non-deployable benchmark.');
     const data = D.clipData, targetCount = Math.ceil(.1 * data.length), target = new Set([...data].sort((a, b) => b[2] - a[2]).slice(0, targetCount).map(r => r[0])), columns = { reference_text: 3, confidence_only: 8, hypothesis_all: 4 };
-    function budget() { const v = N($('review-budget').value), k = Math.ceil(v * data.length / 100); set('budget-value', v + '%'); const strip = $('budget-strip'); strip.replaceChildren(); if (active === 0) {
-        set('budget-summary', 'Random expectation: ' + pct(targetCount / data.length) + ' precision; ' + pct(k / data.length) + ' recall.');
-        return;
-    } const rank = [...data].sort((a, b) => b[columns[keys[active]]] - a[columns[keys[active]]]), hits = rank.slice(0, k).filter(r => target.has(r[0])).length; const n = 100; for (let i = 0; i < n; i++) {
-        const chunk = rank.slice(Math.floor(i * rank.length / n), Math.floor((i + 1) * rank.length / n)), chosen = chunk.filter((_, j) => Math.floor(i * rank.length / n) + j < k), el = node('span', undefined, chosen.length ? 'selected' : '');
-        if (chosen.length) {
-            const share = chosen.filter(r => target.has(r[0])).length / chosen.length;
-            el.style.background = `linear-gradient(to top, ${C.teal} ${share * 100}%, ${C.neutral} ${share * 100}%)`;
+    const ranked = Object.fromEntries(Object.entries(columns).map(([key,col]) => [key,[...data].sort((a,b)=>b[col]-a[col])]));
+    function budget() {
+        const v = N($('review-budget').value), k = Math.ceil(v * data.length / 100);
+        set('budget-value', v + '%');
+        if (active === 0) {
+            set('budget-summary', 'Random expectation: ' + pct(targetCount / data.length) + ' precision; ' + pct(k / data.length) + ' recall.');
+            return;
         }
-        strip.append(el);
-    } set('budget-summary', integer(k) + ' reviewed · ' + integer(hits) + ' true worst-decile clips found · ' + pct(hits / k) + ' precision · ' + pct(hits / targetCount) + ' recall.'); }
-    function select(i) { active = i; buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(j === i))); const info = node('div'), grid = node('div', undefined, 'review-grid'); info.append(node('h3', labels[i]), node('p', i === 0 ? 'Expected under random selection.' : '95% CI ' + pct(rows[i].triage_ci_low) + '–' + pct(rows[i].triage_ci_high), 'caption')); grid.setAttribute('aria-hidden', 'true'); for (let j = 0; j < 100; j++)
-        grid.append(node('div', undefined, 'review-cell' + (j < Math.round(values[i] * 100) ? ' hit' : ''))); $('review-detail').replaceChildren(info, grid, node('p', '100 illustrative flagged clips', 'caption')); budget(); }
+        const hits = ranked[keys[active]].slice(0,k).filter(r=>target.has(r[0])).length;
+        set('budget-summary', integer(k)+' reviewed · '+pct(hits/k)+' precision · '+pct(hits/targetCount)+' recall');
+    }
+    function select(i) {
+        active = i;
+        buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+        set('review-detail', labels[i] + ' · ' + (i===0?'random expectation': 'published 95% CI '+pct(rows[i].triage_ci_low)+'–'+pct(rows[i].triage_ci_high)));
+        budget();
+    }
     $('review-budget').addEventListener('input', budget);
     select(3);
 }
@@ -473,14 +439,14 @@ async function cross() {
                 pairSelector.select(k);
         } });
         await crossFrequency(pair);
-        if (refreshPersistence && $('persistence-detail').open)
+        if (refreshPersistence)
             await refreshPersistence();
     }
     pairSelector = tabs('cross-views', render, 'base.en|small.en');
     await pairSelector.start();
 }
 async function crossFrequency(pair) { const selected = pair.split('|'), r = D.crossFrequency.filter(x => x.label !== 'OOV'), traces = MODELS.map((m, i) => { const a = r.filter(x => x.model === m).sort((a, b) => N(a.lo) - N(b.lo)); return { type: 'scatter', mode: 'lines+markers', x: a.map(x => N(x.lo) + .5), y: a.map(x => 100 * N(x.rate)), name: modelLabel(m), marker: { color: colors[i], size: 6, symbol: ['circle', 'square', 'diamond'][i] }, line: { color: colors[i], width: selected.includes(m) ? 2.5 : 1.4, dash: ['solid', 'dash', 'dot'][i] }, opacity: selected.includes(m) ? 1 : .65, customdata: a.map(x => [integer(x.n), pct(x.ci_low), pct(x.ci_high)]), hovertemplate: '%{y:.1f}% error<br>%{customdata[0]} tokens<br>95% CI %{customdata[1]}–%{customdata[2]}<extra>' + modelLabel(m) + '</extra>' }; }); await plot('cross-frequency', traces, { xaxis: { title: { text: 'Zipf frequency' }, range: [1, 8.5], tickvals: [1, 2, 3, 4, 5, 6, 7, 8] }, yaxis: { range: [0, 100], ticksuffix: '%' }, annotations: traces.map((t, i) => ({ x: t.x[0], y: t.y[0], text: t.name, showarrow: false, xshift: 24, yshift: 8, font: { color: colors[i], size: 12 } })), margin: { l: 45, r: 18, t: 16, b: 45 } }); const rare = D.crossFrequency.filter(x => x.label === 'OOV'); set('cross-frequency-note', 'Substituted/deleted reference words. Frequency-list OOV shown separately: ' + rare.map(x => modelLabel(x.model) + ' ' + pct(x.rate)).join(' · ') + '.'); const terms = [['zipf', 'Word frequency'], ['log_density', 'Neighbour count'], ['log_more_frequent_neighbours', 'More common neighbours'], ['n_variants', 'Pronunciation variants']], odds = MODELS.map((m, i) => { const rows = terms.map(([term]) => D.crossOdds.find(r => r.model === m && r.term === term)), t = intervalTrace(rows, terms.map((_, j) => j + (i - 1) * .19), 'odds_ratio', 'ci_low', 'ci_high', colors[i]); return { ...t, name: modelLabel(m), marker: { ...t.marker, symbol: ['circle', 'square', 'diamond'][i], size: 7 }, opacity: selected.includes(m) ? 1 : .6, hovertemplate: 'OR %{x:.3f}<br>95% CI %{customdata[0]:.3f}–%{customdata[1]:.3f}<extra>' + modelLabel(m) + '</extra>' }; }); await plot('cross-odds', odds, { xaxis: { type: 'log', title: { text: 'Adjusted odds ratio' }, tickvals: [.25, .5, 1, 1.5, 2] }, yaxis: { tickvals: terms.map((_, i) => i), ticktext: terms.map(x => x[1]), autorange: 'reversed', showgrid: false }, shapes: [{ type: 'line', x0: 1, x1: 1, yref: 'paper', y0: 0, y1: 1, line: { color: C.muted, dash: 'dot' } }], showlegend: true, legend: { orientation: 'h', y: 1.17 }, margin: { l: 10, r: 12, t: 40, b: 48 } }); }
-function persistentWords() { const rows = D.persistentWords, all = rows.filter(r => N(r.wrong_for_all_three) === N(r.occurrences)), selected = [...all, ...rows.filter(r => !all.includes(r)).slice(0, 4)].slice(0, 7); $('persistent-words').replaceChildren(...selected.map(r => { const e = node('div'), line = node('div', undefined, 'label-line'), track = node('div', undefined, 'word-rate-track'), fill = node('div', undefined, 'word-rate-fill'); line.append(node('strong', r.word), node('span', integer(r.wrong_for_all_three) + ' / ' + integer(r.occurrences))); fill.style.width = pct(r.share_wrong_for_all_three, 4); track.append(fill); e.append(line, track); return e; })); set('persistent-summary', 'The same reference word can be missed by every model. These selected words compare shared-error counts with their total occurrences.'); }
+function persistentWords() { const rows = D.persistentWords, all = rows.filter(r => N(r.wrong_for_all_three) === N(r.occurrences)), selected = [...all, ...rows.filter(r => !all.includes(r)).slice(0, 4)].slice(0, 7); $('persistent-words').replaceChildren(...selected.map(r => { const e = node('div'), line = node('div', undefined, 'label-line'), track = node('div', undefined, 'word-rate-track'), fill = node('div', undefined, 'word-rate-fill'); line.append(node('strong', r.word), node('span', integer(r.wrong_for_all_three) + ' / ' + integer(r.occurrences))); fill.style.width = pct(r.share_wrong_for_all_three, 4); track.append(fill); e.append(line, track); return e; })); set('persistent-summary', 'Counts of shared errors relative to all occurrences of each word.'); }
 // Binned clip views preserve every observation; speaker means stay individual.
 function densityTrace(points) {
     const limit = stretch(Math.max(.1, ...points.flatMap(r => [r.a, r.b])) * 1.05), bins = 30, z = Array.from({ length: bins }, () => Array(bins).fill(0));
@@ -493,28 +459,61 @@ function densityTrace(points) {
     const bounds = i => pct(Math.expm1(i * limit / bins), 1) + '–' + pct(Math.expm1((i + 1) * limit / bins), 1);
     return { type: 'heatmap', x: centers, y: centers, z: z.map(r => r.map(v => v ? Math.log1p(v) : null)), customdata: z.map((row, j) => row.map((v, i) => [v, bounds(i), bounds(j)])), colorscale: [[0, '#344b4a'], [1, C.teal]], colorbar: { title: { text: 'Clips' }, tickvals: ticks.map(v => Math.log1p(v)), ticktext: ticks.map(String), thickness: 11 }, hoverongaps: false, hovertemplate: '%{customdata[0]} recordings<br>x: %{customdata[1]}<br>y: %{customdata[2]}<extra></extra>' };
 }
-async function init() {
-    const story = document.body.dataset.page === 'story';
-    const keys = story ? Object.keys(files) : ['deltas', 'testMetrics', 'cvMetrics', 'wer', 'agreement'];
-    await Promise.all(keys.map(async (k) => { D[k] = await read(files[k]); }));
-    if (story) {
-        const readJSON = async (path) => { const r = await fetch(path, { cache: 'no-cache' }); if (!r.ok)
-            throw Error(path + ': HTTP ' + r.status); return r.json(); };
-        [D.cases, D.clipData] = await Promise.all(['cases.json', 'clip_diagnostics.json'].map(readJSON));
-        stats('hero-stats', [['Development clips', integer(D.devData[0].clips)], ['Alphabetic reference words', integer(D.frequency.reduce((s, r) => s + N(r.n), 0))], ['Independent clips', integer(D.testData[0].clips)]]);
-        lazy('family-detail', families);
-        lazy('generalize-detail', generalize);
-        lazy('matrix-detail', () => confusionMatrix($('matrix-root')));
-        lazy('wordexamples-detail-panel', wordexamples);
-        lazy('diagnostic-detail', diagnostic);
-        lazy('persistence-detail', persistence);
-        await Promise.all([cases(), dataset(), hypothesis(), word(), sounds(), prediction(), cross()]);
-        review();
-        persistentWords();
+// Keep stage-specific performance and cross-model rank evidence in the research lab.
+async function estimationStage() {
+    const names = { median_constant:'Median baseline', mean_constant:'Mean baseline', reference_text:'Reference features', confidence_only:'Confidence + duration', hypothesis_text:'Output text only', hypothesis_all:'Full reference-free', upper_bound:'Combined' };
+    await tabs('lab-estimate-views', async stage => {
+        const rows = D[stage+'Metrics'].filter(r=>['hist_gradient_boosting','median','mean'].includes(r.model));
+        const values=rows.map(r=>100*N(r.mae)), low=rows.map(r=>100*N(r.mae_ci_low)), high=rows.map(r=>100*N(r.mae_ci_high));
+        const labels=rows.map(r=>names[r.config]||r.config);
+        await plot('lab-estimate-plot',[bars(labels,values,rows.map(r=>r.config==='hypothesis_all'?C.teal:r.model==='median'||r.model==='mean'?C.neutral:C.blue),low,high,2)],horizontal(Math.max(...high)*1.16,'MAE (percentage points)'));
+        set('lab-estimate-note',stage==='test'?'Independent test; the model is fixed.':'Speaker-grouped out-of-fold development.');
+    }).start();
+}
+function agreementTable(){
+    $('agreement-rows').replaceChildren(...D.agreement.map(r=>{
+        const row=node('tr');
+        [modelLabel(r.model_a)+' / '+modelLabel(r.model_b),N(r.clip_spearman).toFixed(3),N(r.speaker_spearman).toFixed(3),pct(r.worst10_overlap)].forEach(value=>row.append(node('td',value)));
+        return row;
+    }));
+}
+function methodology() {
+    const dev=D.devData[0], test=D.testData[0];
+    if ($('method-data')) {
+        set('method-data',integer(dev.clips)+' development clips');
+        set('method-test',integer(test.speakers)+' unseen speakers');
+        return;
     }
-    else
-        await lab();
-    if (!$('release-status').classList.contains('error'))
-        set('release-status', 'Saved result tables loaded');
+    stats('method-cohorts',[
+      ['Development · '+integer(dev.speakers)+' speakers',integer(dev.clips)+' clips'],
+      ['Independent · '+integer(test.speakers)+' speakers',integer(test.clips)+' clips']
+    ]);
+    const diagram=$('fold-diagram');
+    for(let i=0;i<5;i++){
+        const row=node('div',undefined,'fold-row'); row.append(node('span','Fold '+(i+1)));
+        for(let k=0;k<5;k++) row.append(node('span',k===i?'Validate':'Train',k===i?'validation-fold':'training-fold'));
+        diagram.append(row);
+    }
+    const first=D.cases[0]; $('method-example').append(transcript('Reference',first.reference),clipOutput(first,'base.en'));
+}
+async function init() {
+    const story=document.body.dataset.page==='story';
+    // Each page loads only tables used by its visualizations.
+    const keys=story?['evaluation','development','devData','testData','frequency','density','odds','same','distance','similarity','summary','practical','wer','agreement','reduction','testComparisons','devRanges','testRanges','devDuration','testDuration','wordOverlap','crossFrequency','crossOdds','persistentWords']:
+      ['evaluation','development','devData','testData','devMetrics','deltas','consonantMatrix','topWords','topPairs','practical','testComparisons','testMetrics','cvMetrics','transfer','difficultyTransfer','agreement'];
+    await Promise.all(keys.map(async k=>{D[k]=await read(files[k]);}));
+    async function readJSON(path){const r=await fetch(path,{cache:'no-cache'});if(!r.ok)throw Error(path+': HTTP '+r.status);return r.json();}
+    [D.cases,D.clipData]=await Promise.all(['cases.json','clip_diagnostics.json'].map(readJSON));
+    methodology();
+    if(story){
+      stats('hero-stats',[['Development clips',integer(D.devData[0].clips)],['Alphabetic reference words',integer(D.frequency.reduce((s,r)=>s+N(r.n),0))],['Independent clips',integer(D.testData[0].clips)]]);
+      await Promise.all([cases(),dataset(),hypothesis(),word(),sounds(),prediction(),cross()]);
+      review();persistentWords();
+    }else{
+      agreementTable();
+      await Promise.all([families(),generalize(),confusionMatrix($('matrix-root')),wordexamples(),diagnostic(),persistence(),pairedComparison(),estimationStage()]);
+      await tabs('lab-pairs',async pair=>{activePair=pair;await refreshPersistence();}).start();
+    }
+    if(!$('release-status').classList.contains('error'))set('release-status','Saved result tables loaded');
 }
 init().catch(fail);
