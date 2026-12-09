@@ -1,4 +1,4 @@
-"""Verify the data and derived case file used by Phonetic Lab 2.1. No fitting."""
+"""Verify the data and derived case file used by Phonetic Lab 3.0. No fitting."""
 from pathlib import Path
 import csv
 import json
@@ -9,6 +9,10 @@ RESULTS = ROOT / 'results'
 SITE = RESULTS / 'visualizations' / 'showcase'
 MODELS = ('tiny.en', 'base.en', 'small.en')
 TABLES = {
+    'cross_model/error_overlap.csv': 'given_wrong then_wrong p_b_wrong_given_a_wrong ci_low ci_high p_b_wrong lift',
+    'cross_model/error_by_frequency_by_model.csv': 'model label n errors rate ci_low ci_high lo',
+    'cross_model/logit_odds_ratios_by_model.csv': 'model term odds_ratio ci_low ci_high',
+    'cross_model/top20_wrong_for_all_three.csv': 'word occurrences wrong_for_all_three share_wrong_for_all_three',
     'visualizations/study_v1/development/wer_ranges.csv': 'wer_range clips',
     'visualizations/study_v1/evaluation/wer_ranges.csv': 'wer_range clips',
     'visualizations/study_v1/development/audio_duration_bins.csv': 'left right count',
@@ -27,7 +31,7 @@ TABLES = {
     'words/consonant_similarity_vs_chance.csv': 'property observed chance obs_ci_low obs_ci_high chance_ci_low chance_ci_high',
     'words/model_deltas.csv': 'grouping model comparison delta_log_loss ci_low ci_high relative_to_control',
     'summary_clip_prediction.csv': 'predictor mae ci_low ci_high',
-    'estimation/test_practical.csv': 'model config triage_precision_top10 triage_ci_low triage_ci_high speaker_mean_pearson mean_predicted_wer mean_actual_wer',
+    'estimation/test_practical.csv': 'model config triage_precision_top10 triage_ci_low triage_ci_high triage_random_expected speaker_mean_pearson mean_predicted_wer mean_actual_wer',
     'estimation/test_metrics.csv': 'model config mae mae_ci_low mae_ci_high pearson',
     'estimation/cv_summary.csv': 'model config mae mae_ci_low mae_ci_high',
     'estimation/test_comparisons.csv': 'model first second delta_mae delta_ci_low delta_ci_high p_value',
@@ -84,6 +88,7 @@ def validate_inputs(root=ROOT, cases=None, clip_rows=None):
     for r in data['words/top30_substitution_pairs.csv']:
         require(close(int(r['count'])/int(r['word_occurrences']),r['share_of_word_occurrences']), 'Substitution pair rate mismatch')
     if clip_rows is not None:
+        require(all(len(r)==9 and all(math.isfinite(v) and v>=0 for v in r[2:]) for r in clip_rows), 'Diagnostic columns or invalid values')
         require(len(clip_rows)==2939 and len({r[0] for r in clip_rows})==2939 and len({r[1] for r in clip_rows})==33, 'Independent diagnostic sample')
     freq = data['words/error_by_frequency.csv']
     require(sum(int(r['n']) for r in freq) == 4823074, 'Word-token count mismatch with verified release')
@@ -120,6 +125,28 @@ def validate_inputs(root=ROOT, cases=None, clip_rows=None):
         require(close(1-b/a,r['relative_wer_reduction'],1e-9),'Cross-model reduction mismatch')
     for r in data['cross_model/agreement.csv']:
         require(0 <= float(r['worst10_overlap']) <= 1 and close(r['worst10_overlap_chance'],.1),'Agreement range')
+    wordfreq = data['cross_model/error_by_frequency_by_model.csv']
+    support = {}
+    overall = {}
+    for m in MODELS:
+        rows = [r for r in wordfreq if r['model'] == m]
+        support[m] = {r['label']: int(r['n']) for r in rows}
+        require(len(rows) == len(support[m]) and 'OOV' in support[m], 'Cross-model frequency support')
+        require(all(int(r['n']) > 0 and 0 <= int(r['errors']) <= int(r['n']) and close(int(r['errors'])/int(r['n']), r['rate']) for r in rows), 'Cross-model frequency rate mismatch')
+        overall[m] = sum(int(r['errors']) for r in rows) / sum(support[m].values())
+    require(all(support[m] == support[MODELS[0]] for m in MODELS), 'Frequency samples not matched')
+    check_interval(wordfreq, 'rate', 'ci_low', 'ci_high')
+    overlap = data['cross_model/error_overlap.csv']
+    require({(r['given_wrong'], r['then_wrong']) for r in overlap} == {(a,b) for a in MODELS for b in MODELS if a != b}, 'Missing ordered word overlaps')
+    check_interval(overlap, 'p_b_wrong_given_a_wrong', 'ci_low', 'ci_high')
+    for r in overlap:
+        require(close(r['p_b_wrong'], overall[r['then_wrong']]) and close(float(r['p_b_wrong_given_a_wrong']) / float(r['p_b_wrong']), r['lift']), 'Conditional word overlap mismatch')
+    odds = data['cross_model/logit_odds_ratios_by_model.csv']
+    require({(m,t) for m in MODELS for t in ('zipf','log_density','log_more_frequent_neighbours','n_variants')} <= {(r['model'],r['term']) for r in odds}, 'Cross-model odds missing')
+    check_interval(odds, 'odds_ratio', 'ci_low', 'ci_high')
+    for r in data['cross_model/top20_wrong_for_all_three.csv']:
+        n,k = int(r['occurrences']),int(r['wrong_for_all_three'])
+        require(n > 0 and 0 <= k <= n and close(k/n, r['share_wrong_for_all_three']), 'Persistent word count mismatch')
     if cases is not None:
         require(len(cases)>=3 and len({c['id'] for c in cases})==len(cases),'Case IDs')
         for model in MODELS:
@@ -141,7 +168,7 @@ def main():
     count=validate_inputs(ROOT,cases,clip_rows)
     for name in ('index.html','lab.html','sentence-lab.html','narrative.js','narrative.css','cases.json','clip_diagnostics.json','styles.css','dashboard.js','vendor/plotly.min.js'):
         require((SITE/name).is_file(),f'Missing website asset: {name}')
-    print(f'PASS Phonetic Lab 2.1: {count} result tables and {len(cases)} verified cross-model examples.')
+    print(f'PASS Phonetic Lab 3.0: {count} result tables and {len(cases)} verified cross-model examples.')
 
 if __name__=='__main__':
     main()

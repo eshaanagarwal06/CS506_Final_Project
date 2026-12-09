@@ -1,7 +1,7 @@
 # Where does Whisper make mistakes, and can we predict them?
 
 <!-- phonetic-lab-launch:start -->
-## [▶ Launch Phonetic Lab 2.1 — Interactive Website](https://eshaanagarwal06.github.io/CS506_Final_Project/)
+## [▶ Launch Phonetic Lab 3.0 — Interactive Website](https://eshaanagarwal06.github.io/CS506_Final_Project/)
 
 **Explore the research interactively.** Investigate speech errors, phonetic patterns, model comparisons, and the independent evaluation in our interactive research story across all four questions, with a separate Research Lab for technical exploration. No installation required.
 <!-- phonetic-lab-launch:end -->
@@ -36,7 +36,7 @@ make reproduce                   # rebuilds every reported result from data/rele
 <!-- phonetic-lab-local:start -->
 ### Running the interactive website
 
-[Phonetic Lab 2.1](https://eshaanagarwal06.github.io/CS506_Final_Project/) is available online without installation. To run the website locally, execute the following from the repository root:
+[Phonetic Lab 3.0](https://eshaanagarwal06.github.io/CS506_Final_Project/) is available online without installation. To run the website locally, execute the following from the repository root:
 
 ```bash
 python3 scripts/validate_showcase.py

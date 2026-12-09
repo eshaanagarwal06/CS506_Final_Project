@@ -2,7 +2,7 @@
 
 No model fitting; original CSVs and gzip outputs are read-only. Rows are
 [audio ID, speaker ID, actual WER, reference-feature prediction,
- reference-free prediction, tiny WER, base WER, small WER].
+ reference-free prediction, tiny WER, base WER, small WER, confidence + duration prediction].
 """
 from pathlib import Path
 import csv
@@ -40,6 +40,7 @@ def build(root=ROOT):
             raise ValueError(f'Reference mismatch: {aid}')
         values = [float(p[k]) for k in ('actual_wer', 'reference_text', 'hypothesis_all')]
         values += [float(r['wer']) for r in records]
+        values.append(float(p['confidence_only']))
         if any(not math.isfinite(v) or v < 0 for v in values):
             raise ValueError(f'Invalid WER value: {aid}')
         # The prediction CSV is written with six significant digits.

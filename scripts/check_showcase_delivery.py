@@ -1,4 +1,4 @@
-"""Compare the local Phonetic Lab 2.1 release with HTTP-served assets."""
+"""Compare the local Phonetic Lab 3.0 release with HTTP-served assets."""
 from pathlib import Path
 from urllib.request import Request, urlopen
 import hashlib
@@ -13,13 +13,13 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 def main():
-    if b'Phonetic Lab 2.1' not in (ROOT/REL/'index.html').read_bytes():
-        raise ValueError('Local homepage is not release 2.1')
+    if b'Phonetic Lab 3.0' not in (ROOT/REL/'index.html').read_bytes():
+        raise ValueError('Local homepage is not release 3.0')
     failed=False
     for path in (Path('index.html'),*(REL/name for name in ASSETS)):
         try:
             local=digest((ROOT/path).read_bytes())
-            url=f'{BASE}/{path.as_posix()}?v=2.1'
+            url=f'{BASE}/{path.as_posix()}?v=3.0'
             with urlopen(Request(url,headers={'Cache-Control':'no-cache'}),timeout=20) as response:
                 served=digest(response.read())
             if local!=served:
