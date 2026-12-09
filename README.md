@@ -48,6 +48,15 @@ Open [http://localhost:8000/](http://localhost:8000/) in your browser. Stop the 
 The website uses the committed experimental results, HTML, CSS, JavaScript and a locally bundled Plotly.js library. No additional Python packages, GPU, model training or external visualization services are required. See [Website documentation](docs/SHOWCASE.md) for setup, architecture, validation and deployment details.
 <!-- phonetic-lab-local:end -->
 
+## The four questions
+
+1. Do phonetic features of the reference transcript predict a clip's word error rate (WER) beyond length, word rarity and dictionary coverage?
+2. Which words does Whisper get wrong? Do sound-based properties matter once frequency and length are controlled, and which sounds get confused?
+3. Can a clip's WER be estimated without the reference transcript, from Whisper's output and confidence alone?
+4. Are the same clips and words hard for Whisper tiny.en, base.en and small.en?
+
+WER is the number of word substitutions, deletions and insertions divided by the number of words in the correct transcript. A WER of 0.10 means roughly one word in ten is wrong.
+
 ## The short answer
 
 **Sentences (Q1).** The sounds in a sentence do not help predict its error rate once you know its length, how rare its words are, and how many of its words are missing from a pronunciation dictionary. On an independent test set of 33 new speakers, adding 68 phonetic features changed the average prediction error by 0.006 percentage points, which is pure noise. Length, word rarity and dictionary coverage beat a constant guess by 13%.
@@ -57,15 +66,6 @@ The website uses the committed experimental results, HTML, CSS, JavaScript and a
 **Prediction without the answer key (Q3).** Whisper's own confidence and the clip length predict a clip's error rate better than the features we computed from the correct transcript (length, word rarity, dictionary coverage and the sound features). Of the 10% of clips with the highest predicted error, about half are truly among the worst 10%, five times better than chance. New audio needs no correct transcript, only a labelled set to train on, so this can rank clips for human checking in practice.
 
 **Model sizes (Q4).** Bigger Whisper models make fewer errors on the same clips (corpus WER on test-other: tiny.en 14.5%, base.en 10.7%, small.en 7.3%), but they struggle on the same clips and the same words. The effects of word frequency, more-common sound-alikes and pronunciation variants from Q2 have nearly the same size for all three models.
-
-## The four questions
-
-1. Do phonetic features of the reference transcript predict a clip's word error rate (WER) beyond length, word rarity and dictionary coverage?
-2. Which words does Whisper get wrong? Do sound-based properties matter once frequency and length are controlled, and which sounds get confused?
-3. Can a clip's WER be estimated without the reference transcript, from Whisper's output and confidence alone?
-4. Are the same clips and words hard for Whisper tiny.en, base.en and small.en?
-
-WER is the number of word substitutions, deletions and insertions divided by the number of words in the correct transcript. A WER of 0.10 means roughly one word in ten is wrong.
 
 ## Data
 
