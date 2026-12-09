@@ -1,0 +1,138 @@
+[
+  {
+    "id": "7902-96591-0006",
+    "label": "Opening clip · larger model improves",
+    "reference": "PRAY PRAY SAY YOU WILL NOT ARCHY WAS SILENT",
+    "models": {
+      "tiny.en": {
+        "predicted_text": " Pray, pray, say you will not. Aren't you a son?",
+        "wer": 0.5555555555555556,
+        "reference_words": 9,
+        "word_errors": 5,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 2
+      },
+      "base.en": {
+        "predicted_text": " Pray, Pray, say you will not. Aren't you a silent?",
+        "wer": 0.4444444444444444,
+        "reference_words": 9,
+        "word_errors": 4,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 2
+      },
+      "small.en": {
+        "predicted_text": " Pray, pray, say you will not. Archie was silent.",
+        "wer": 0.1111111111111111,
+        "reference_words": 9,
+        "word_errors": 1,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0
+      }
+    }
+  },
+  {
+    "id": "1688-142285-0005",
+    "label": "All three make errors",
+    "reference": "YOU WHO WERE ALWAYS ACCUSING PEOPLE OF BEING SHOPPY AT HELSTONE",
+    "models": {
+      "tiny.en": {
+        "predicted_text": " You who were always accusing people of being shopy at Halston.",
+        "wer": 0.18181818181818182,
+        "reference_words": 11,
+        "word_errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "base.en": {
+        "predicted_text": " You who are always accusing people of being choppy at Halston.",
+        "wer": 0.2727272727272727,
+        "reference_words": 11,
+        "word_errors": 3,
+        "substitutions": 3,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "small.en": {
+        "predicted_text": " You who were always accusing people of being choppy at Hellstone.",
+        "wer": 0.18181818181818182,
+        "reference_words": 11,
+        "word_errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      }
+    }
+  },
+  {
+    "id": "1998-15444-0008",
+    "label": "Small corrects a difficult clip",
+    "reference": "THE DOSE FOR AN ADULT IS TEN MINIMS",
+    "models": {
+      "tiny.en": {
+        "predicted_text": " The days for an adult is 10 minutes.",
+        "wer": 0.25,
+        "reference_words": 8,
+        "word_errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "base.en": {
+        "predicted_text": " The day for an adult is 10 min.",
+        "wer": 0.25,
+        "reference_words": 8,
+        "word_errors": 2,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "small.en": {
+        "predicted_text": " The dose for an adult is 10 minims.",
+        "wer": 0.0,
+        "reference_words": 8,
+        "word_errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      }
+    }
+  },
+  {
+    "id": "3005-163399-0008",
+    "label": "Small introduces an error",
+    "reference": "YOUR UNCLE'S BEEN UP TO THE TOWN EVERY DAY TO FETCH YOU",
+    "models": {
+      "tiny.en": {
+        "predicted_text": " Your uncle's been up to the town every day to fetch you.",
+        "wer": 0.0,
+        "reference_words": 13,
+        "word_errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "base.en": {
+        "predicted_text": " your uncle's been up to the town every day to fetch you.",
+        "wer": 0.0,
+        "reference_words": 13,
+        "word_errors": 0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0
+      },
+      "small.en": {
+        "predicted_text": " Your uncle's been up to town every day to fetch you.",
+        "wer": 0.07692307692307693,
+        "reference_words": 13,
+        "word_errors": 1,
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 0
+      }
+    }
+  }
+]
