@@ -1,82 +1,58 @@
-# Phonetic Lab 1.0 — Website documentation
+# Phonetic Lab 2.1 — Interactive website
 
-<!-- phonetic-lab-docs -->
+The public GitHub Pages root redirects to the narrative homepage at `results/visualizations/showcase/index.html`. The website follows the research story rather than giving each question equal space: sentence-level null result, word-level mechanisms, reference-free estimation, and persistent difficulty across model sizes.
 
-## Overview
+The original 1.0 release is preserved in Git history and on `archive/phonetic-lab-1.0` (commit `7d3c07fe8208977d351c57b28f0393065508afa9`), if that branch is available in your clone. The adapted original dashboard is part of the new Research Lab at `sentence-lab.html`, not a separate deployment. Only `main` / root should be configured for GitHub Pages.
 
-Phonetic Lab is a static interactive showcase of the sentence-level experiments (Q1) in the CS506 final project. It explores dataset characteristics, phonetic features, model comparisons, prediction errors and the frozen independent evaluation.
+## Run locally
 
-**Live website:** [Phonetic Lab 1.0](https://eshaanagarwal06.github.io/CS506_Final_Project/)
-
-## Running locally
-
-From the repository root (on a branch containing the showcase and committed experiment tables):
+From the repository root:
 
 ```bash
 python3 scripts/validate_showcase.py
+node --check results/visualizations/showcase/narrative.js
 python3 -m http.server 8000
 ```
 
-Open [http://localhost:8000/](http://localhost:8000/). The root page redirects to the showcase. Stop the server using `Ctrl+C`. Serve the files over HTTP rather than opening HTML directly, because the browser fetches CSV files. If port 8000 is occupied, choose another port and adjust the URLs accordingly.
+Open http://localhost:8000/. Stop with Ctrl+C. Serve over HTTP, not file://. The bundled Plotly library and original CSS are reused. No additional packages or model fitting are necessary. Node is optional for viewing, but used in CI for syntax checks.
 
-### Requirements
+## Site architecture
 
-- Python 3 and a modern browser.
-- The committed experimental CSV tables listed in the data dependencies below.
+- `index.html`: sole project Pages entry point.
+- `results/visualizations/showcase/index.html`: narrative homepage.
+- `lab.html`: compact, tabbed evidence explorer for word, estimation and cross-model results.
+- `sentence-lab.html`: adapted original Q1 dashboard with navigation back to the story and Research Lab.
+- `narrative.css`, `narrative.js`: shared styling and browser-side chart logic for the new story and lab.
+- `styles.css`, `dashboard.js`, `vendor/`: retained Q1 styling, interactions and Plotly library.
+- `cases.json`: derived, selected independent examples from the three committed test-other transcript tables.
+- `scripts/validate_showcase.py`, `scripts/validate_narrative.py`: original Q1 and additional 2.1 data validation.
+- `scripts/check_showcase_delivery.py`: compares locally installed bytes with HTTP responses for release assets.
 
-No virtual environment, extra packages, GPU, Node.js, ManimGL, training or external visualization service is needed to view the website. These instructions are separate from reproducing the experimental pipeline; see the [main README](../README.md) for that workflow.
+## Data and safeguards
 
-## Architecture
+The site reads committed CSVs from `results/visualizations/study_v1/`, `results/words/`, `results/estimation/`, `results/cross_model/`, and `results/summary_clip_prediction.csv`. The validator lists required tables and checks consistency against source values. No research data are overwritten by this release.
 
-The site uses HTML, CSS, vanilla JavaScript and locally bundled Plotly.js. Interactive filtering, chart rendering and descriptive summaries run in the browser; no backend or model fitting is involved.
+Word error rates in Q2 count substituted/deleted alphabetic reference tokens, not insertions. Frequency-list OOV is distinct from pronunciation-dictionary coverage. The neighbourhood view is descriptive; the adjusted odds are associations, not causal. Word-type and speaker-grouped holdouts are separate. The independent Q1 contrast and Q3 paired comparisons stay fixed; overlapping marginal intervals are not paired inference. Model comparison uses corpus WER, not average clip WER. Worst-decile overlap is a ranking statistic, not the proportion of identical word errors.
 
-| File | Purpose |
-|---|---|
-| [`index.html`](../index.html) | Root entry point; redirects to the showcase |
-| [`showcase/index.html`](../results/visualizations/showcase/index.html) | Website structure |
-| [`showcase/styles.css`](../results/visualizations/showcase/styles.css) | Responsive layout and styling |
-| [`showcase/dashboard.js`](../results/visualizations/showcase/dashboard.js) | Chart rendering, interactions and descriptive calculations |
-| [`showcase/vendor/`](../results/visualizations/showcase/vendor/) | Bundled Plotly.js and license |
-| [`scripts/validate_showcase.py`](../scripts/validate_showcase.py) | Data and file consistency checks |
-| [`scripts/check_showcase_delivery.py`](../scripts/check_showcase_delivery.py) | Release file and HTTP delivery verification |
+The waveform, P/B phonetic illustration and review grid are explicitly illustrative. The grid visualizes saved precision at a fixed 10% review budget. It does not simulate individual observations. Reference-transcript triage is a research benchmark rather than a deployment strategy. The transcript examples are selected from saved raw text and official normalized WER/edit counts; no audio is played. They are not a representative sample, and the opening and closing revisit the same clip.
 
-## Data dependencies
+## Expanded story (2.1)
 
-The website loads 14 development and eight evaluation CSV tables directly from:
+The homepage has twelve evidence panels plus its opening example, and retains the original site's visual language and substantial research depth. The homepage includes paired data distributions, the frozen Q1 contrast and development model families, word frequency/competition/adjustment, unseen-word vs unseen-speaker comparisons, same-sound examples and a row-normalized consonant confusion map, frequent and high-rate word mistakes, the combined Q1–Q3 comparison and triage, prediction diagnostics, and cross-model accuracy/persistence/transfer with actual transcript examples. Related views share controls instead of appearing as simultaneous dashboard grids. Sentence Lab is directly accessible in the header, hero, Q1 section and Research Lab.
 
-- `results/visualizations/study_v1/development/`
-- `results/visualizations/study_v1/evaluation/`
+`clip_diagnostics.json` is generated by `scripts/build_clip_diagnostics.py` from the committed Q3 gzip predictions and the three matching independent raw-transcript tables. Its columns are documented in the script. All 2,939 matched rows are preserved, including high WER and zero-WER clips. The independent score and intervals remain the original published values; diagnostic scatterplots and ten equal-count predicted-WER bins are descriptive projections of the rounded export. The log(1 + WER) scatter axes retain extreme values; hover gives original percentages. Both transfer results are exploratory. Raw word-rate and confusion lists are selected saved tables, not complete vocabularies.
 
-Keep these tables available even if the original HTML dashboards are retired. The site does not modify experimental results or train models. The complete list of required tables is defined in `scripts/validate_showcase.py`.
+## Release acceptance
 
-## Interactive features
+1. Open the root and confirm it redirects to the story. Check both Research Lab navigation directions and the Q1 lab link.
+2. Toggle Q1 development vs independent; the primary estimate is approximately 0.006 pp and p is approximately 0.952 on independent evaluation. The shared effect axis remains unchanged.
+3. Switch word rarity / sound-alikes / adjusted effects. Check support, CI, missing cell and OOV annotations. Change the same-pronunciation example and consonant view.
+4. Switch prediction MAE / human review; inspect the paired comparison and choose each strategy. Random expected precision is 10%; the full reference-free result is about 50.3%.
+5. Switch each model pair; WER and overlap update together. Inspect each transcript example across all three models.
+6. In Research Lab switch each analysis and its inner views, including the original Q1 lab's WER calculator and chart controls.
+7. Check keyboard navigation, hover, phone and desktop widths, and browser console. Do not publish if any source-table or rendering error remains.
+8. Run `python3 scripts/check_showcase_delivery.py` while serving locally. After deploying, run `python3 scripts/check_showcase_delivery.py https://eshaanagarwal06.github.io/CS506_Final_Project` to check the actual live release against the local checkout.
 
-- Scroll-driven research story.
-- Dataset distributions and optional WER calculator.
-- Phonetic feature explorer and clickable correlation matrix.
-- Model comparisons, fold scores and feature ablation intervals.
-- Speaker-level differences, selection and sentence-length diagnostics.
-- Curated transcript examples and saved model prediction comparisons.
-- Fixed independent evaluation and statistical uncertainty.
+See the repository README for experimental methodology, reproducibility and limitations.
 
-## Methodological safeguards
-
-Development uses speaker-grouped out-of-fold predictions; model selection is restricted to development. The prespecified independent test comparison remains fixed. Speaker selections and subgroup summaries are descriptive and do not establish statistical significance. The near-zero filter uses a descriptive tolerance of ±0.0005 MAE (±0.05 percentage points), not an equivalence test. The handpicked error cases illustrate distinct behaviors rather than prevalence; word highlighting is a simplified display alignment, not official WER scoring. Feature correlations are descriptive, not causal.
-
-## Verification
-
-Run `python3 scripts/validate_showcase.py` from the repository root. While the HTTP server is running, open another terminal at the repository root and run:
-
-```bash
-python3 scripts/check_showcase_delivery.py
-```
-
-For another port, supply the base URL, e.g. `python3 scripts/check_showcase_delivery.py http://localhost:8001`. This checks the release hashes of the HTML, CSS and JavaScript locally and over HTTP. It does not test browser rendering or interactions. If a future release changes these assets, update the expected hashes intentionally after review.
-
-Use the [manual acceptance checklist](../results/visualizations/showcase/README.md#manual-acceptance-checklist) to verify the interactive features, browser console and responsive layout.
-
-## Deployment
-
-The intended GitHub Pages configuration is **Deploy from a branch → main → / (root)**. Merge reviewed changes into `main` and check that the Pages deployment succeeds. The root `index.html` redirects to `results/visualizations/showcase/`; keep the directory and its relative CSV paths intact. Verify the public root URL and a few interactions after deploying. No separate application server is required.
-
-The README remains the repository's project documentation. The Pages homepage is the interactive showcase.
+Additional 2.1 checks: switch WER/duration, model-family MAE/increment, holdout grouping, sound confusion map (click a cell), top-word/substitution bars (click a bar), clip/speaker/calibration views, and matched-clip/speaker/transfer views. Confirm switching the model pair updates both overview and scatterplots. Confirm the direct Sentence Lab link works and retains the original controls. The validator regenerates the compact clip data in memory and checks exact correspondence.

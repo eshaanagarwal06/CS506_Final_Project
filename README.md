@@ -1,9 +1,9 @@
 # Where does Whisper make mistakes, and can we predict them?
 
 <!-- phonetic-lab-launch:start -->
-## [▶ Launch Phonetic Lab 1.0 — Interactive Website](https://eshaanagarwal06.github.io/CS506_Final_Project/)
+## [▶ Launch Phonetic Lab 2.1 — Interactive Website](https://eshaanagarwal06.github.io/CS506_Final_Project/)
 
-**Explore the research interactively.** Investigate speech errors, phonetic patterns, model comparisons, and the independent evaluation in our interactive showcase of the sentence-level experiments (Q1). No installation required.
+**Explore the research interactively.** Investigate speech errors, phonetic patterns, model comparisons, and the independent evaluation in our interactive research story across all four questions, with a separate Research Lab for technical exploration. No installation required.
 <!-- phonetic-lab-launch:end -->
 
 CS506 final project. We study the errors of OpenAI's Whisper speech recognizer on LibriSpeech audiobook recordings. The project began with one question: do the sounds in a sentence predict how badly Whisper transcribes it? Answering that properly led to three more, because the first answer was "no", and a bare "no" does not explain where the errors actually come from.
@@ -36,7 +36,7 @@ make reproduce                   # rebuilds every reported result from data/rele
 <!-- phonetic-lab-local:start -->
 ### Running the interactive website
 
-[Phonetic Lab 1.0](https://eshaanagarwal06.github.io/CS506_Final_Project/) is available online without installation. To run the website locally, execute the following from the repository root:
+[Phonetic Lab 2.1](https://eshaanagarwal06.github.io/CS506_Final_Project/) is available online without installation. To run the website locally, execute the following from the repository root:
 
 ```bash
 python3 scripts/validate_showcase.py
@@ -115,7 +115,7 @@ Gradient boosting was the best model family. In cross-validation on 148,688 clip
 
 The independent test confirmed this. The primary comparison changed MAE by 0.00006 (95% interval -0.0017 to 0.0019, sign-flip p = 0.95). Text features beat the median by 10.0%; adding coverage brought that to 13.4%. The figure at the top shows these bars. On this harder test set the training mean (MAE 0.118) is a slightly tougher constant than the median (0.121), so every "better than the median" percentage on the test set would be about two points lower against the mean. Their intervals are wide and overlap because every predictor finds the same speakers hard; the paired tests on identical clips are what separate them.
 
-Full tables: [`results/experiments/study_v1/`](results/experiments/study_v1/). Interactive Q1 results: [Phonetic Lab 1.0](https://eshaanagarwal06.github.io/CS506_Final_Project/).
+Full tables: [`results/experiments/study_v1/`](results/experiments/study_v1/). Interactive Q1 results: [Sentence Research Lab](https://eshaanagarwal06.github.io/CS506_Final_Project/results/visualizations/showcase/sentence-lab.html).
 
 ### Q2: errors follow word frequency first, and sound a little
 

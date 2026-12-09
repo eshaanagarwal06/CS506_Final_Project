@@ -1,50 +1,58 @@
-# Phonetic Lab — Release 1.0
+# Phonetic Lab 2.1 — Interactive website
 
-A static, self-contained presentation layer for the existing CS506 study_v1 exports. Plotly.js 3.3.1 is bundled locally (MIT); no ManimGL, npm, CDN, backend, new model fitting or data copy is required. System fonts are used so the site is not dependent on remote font downloads.
+The public GitHub Pages root redirects to the narrative homepage at `results/visualizations/showcase/index.html`. The website follows the research story rather than giving each question equal space: sentence-level null result, word-level mechanisms, reference-free estimation, and persistent difficulty across model sizes.
 
-## Running locally
+The original 1.0 release is preserved in Git history and on `archive/phonetic-lab-1.0` (commit `7d3c07fe8208977d351c57b28f0393065508afa9`), if that branch is available in your clone. The adapted original dashboard is part of the new Research Lab at `sentence-lab.html`, not a separate deployment. Only `main` / root should be configured for GitHub Pages.
 
-From the repository root on a branch containing Phonetic Lab 1.0 and the committed `study_v1` CSV tables:
+## Run locally
+
+From the repository root:
 
 ```bash
 python3 scripts/validate_showcase.py
+node --check results/visualizations/showcase/narrative.js
 python3 -m http.server 8000
 ```
 
-Open [http://localhost:8000/](http://localhost:8000/) in your browser. Serve over HTTP rather than opening the HTML via `file://`, because the browser fetches CSV files. Stop the server with `Ctrl+C`. Keep the source CSVs even if the old HTML dashboards are retired.
+Open http://localhost:8000/. Stop with Ctrl+C. Serve over HTTP, not file://. The bundled Plotly library and original CSS are reused. No additional packages or model fitting are necessary. Node is optional for viewing, but used in CI for syntax checks.
 
-See the [website documentation](../../../docs/SHOWCASE.md) for architecture, dependencies, verification and GitHub Pages deployment. No ZIP installation is required.
+## Site architecture
 
-## Manual acceptance checklist
+- `index.html`: sole project Pages entry point.
+- `results/visualizations/showcase/index.html`: narrative homepage.
+- `lab.html`: compact, tabbed evidence explorer for word, estimation and cross-model results.
+- `sentence-lab.html`: adapted original Q1 dashboard with navigation back to the story and Research Lab.
+- `narrative.css`, `narrative.js`: shared styling and browser-side chart logic for the new story and lab.
+- `styles.css`, `dashboard.js`, `vendor/`: retained Q1 styling, interactions and Plotly library.
+- `cases.json`: derived, selected independent examples from the three committed test-other transcript tables.
+- `scripts/validate_showcase.py`, `scripts/validate_narrative.py`: original Q1 and additional 2.1 data validation.
+- `scripts/check_showcase_delivery.py`: compares locally installed bytes with HTTP responses for release assets.
 
-1. The hero reports 148,688 development clips / 1,166 speakers and 2,939 independent clips / 33 speakers (for the verified study_v1 snapshot).
-2. Scroll through the story; the explanatory panel changes, and illustrative examples are explicitly labeled.
-3. In Dataset Explorer toggle development/evaluation; check counts and click a WER range to see its share.
-4. In Phonetic Atlas select a phoneme, search for a bigram, click a matrix cell; check correlation, availability and summary points against CSV.
-5. In Model Laboratory toggle MAE, RMSE, R² and macro MAE, select multiple models and trained configurations, click a bar, and toggle improvement relative to the control. Fold scores stay absolute. Missing configurations are not estimated.
-6. Switch feature additions/removals and click an interval point; verify its saved comparison. No arbitrary combinations are trained.
-7. In Error Inspector lasso or box-select speakers using the Plotly toolbar; check selected count, mean speaker delta, clip-weighted delta and optional linked case list. Click a point and reset; change minimum clips; download selected CSV. Change stage and check reset behavior. Sentence-length chart is stage-wide and intentionally not linked to the speaker filter.
-8. In the Dataset Explorer, expand the optional WER calculator (default 60%, extreme preset 3300%), then in Error Analysis select curated cases. Expect five development and three independent cases with no speaker filters. Verify unique audio IDs, fixed-order configuration comparisons, missing predictions labeled Not saved, the four-color illustrative alignment, and case interpretations. Enable the optional linked case filter, filter speakers, then clear the case filter. Confirm all metrics against failure_cases.csv; the display alignment is not official WER alignment.
-9. In Findings check control MAE ≈0.104365, full MAE ≈0.104305, ΔMAE ≈0.00005944, relative reduction ≈0.057%, p≈0.9519, and interval crossing zero. Speaker selection must not alter these fixed results.
-10. Resize to phone width, test keyboard navigation, hover/click the graphs, and check DevTools Console for errors. Check that no links to the retired visualization pages appear; CSV download links remain available.
+## Data and safeguards
 
-## Limitations and provenance
+The site reads committed CSVs from `results/visualizations/study_v1/`, `results/words/`, `results/estimation/`, `results/cross_model/`, and `results/summary_clip_prediction.csv`. The validator lists required tables and checks consistency against source values. No research data are overwritten by this release.
 
-The new site reads 14 development and 8 evaluation CSV tables directly from study_v1. It intentionally avoids several large/possibly uncommitted exports, so it does not provide arbitrary clip-level drilldown, raw audio, or full density/residual-bin linking. The original failure examples are deterministic and may repeat. The curated view selects five development and three evaluation IDs by observable behavior, consolidates repeated rows per clip/configuration, and retains a link to the full saved CSV. These handpicked examples cannot establish population prevalence. The current transcript diff does not reproduce the official word-level alignment or imply a phonetic causal mechanism. Feature summaries use saved quantiles, not invented histograms. Development is the only stage for model comparisons/feature selection; independent subgroup analysis is descriptive and the prespecified independent result is fixed. No dataset, training script, model, or previous plot is modified.
+Word error rates in Q2 count substituted/deleted alphabetic reference tokens, not insertions. Frequency-list OOV is distinct from pronunciation-dictionary coverage. The neighbourhood view is descriptive; the adjusted odds are associations, not causal. Word-type and speaker-grouped holdouts are separate. The independent Q1 contrast and Q3 paired comparisons stay fixed; overlapping marginal intervals are not paired inference. Model comparison uses corpus WER, not average clip WER. Worst-decile overlap is a ranking statistic, not the proportion of identical word errors.
 
-The current public-repository CSV headers and selected values were inspected through GitHub. The older uploaded ZIP snapshots did not contain study_v1. JS syntax and the Python validator were tested locally with small synthetic fixtures; full production validation was previously confirmed by the user; browser rendering of this release still requires local review. No synthetic fixture data are required by the showcase.
+The waveform, P/B phonetic illustration and review grid are explicitly illustrative. The grid visualizes saved precision at a fixed 10% review budget. It does not simulate individual observations. Reference-transcript triage is a research benchmark rather than a deployment strategy. The transcript examples are selected from saved raw text and official normalized WER/edit counts; no audio is played. They are not a representative sample, and the opening and closing revisit the same clip.
 
-## Error laboratory update
+## Expanded story (2.1)
 
-The curated IDs and qualitative interpretations are stored in `CURATED_CASES` in `dashboard.js`. The calculator uses synthetic edit counts; the transcript display uses a minimum edit-distance alignment with simplified display-token normalization, not the original WER scoring pipeline. No absent prediction is estimated. The site includes smooth, scroll-driven research storytelling.
+The homepage has twelve evidence panels plus its opening example, and retains the original site's visual language and substantial research depth. The homepage includes paired data distributions, the frozen Q1 contrast and development model families, word frequency/competition/adjustment, unseen-word vs unseen-speaker comparisons, same-sound examples and a row-normalized consonant confusion map, frequent and high-rate word mistakes, the combined Q1–Q3 comparison and triage, prediction diagnostics, and cross-model accuracy/persistence/transfer with actual transcript examples. Related views share controls instead of appearing as simultaneous dashboard grids. Sentence Lab is directly accessible in the header, hero, Q1 section and Research Lab.
 
-Speaker filters partition the eligible cohort at ±0.0005 MAE (±0.05 percentage points). Near zero is a descriptive visualization threshold, not a significance or equivalence test. With minimum clips set to zero, expected counts (all / improved / worsened / near zero) are development 1166 / 384 / 333 / 449 and evaluation 33 / 13 / 12 / 8 for the inspected production snapshot. Check empty-state messaging and reset.
+`clip_diagnostics.json` is generated by `scripts/build_clip_diagnostics.py` from the committed Q3 gzip predictions and the three matching independent raw-transcript tables. Its columns are documented in the script. All 2,939 matched rows are preserved, including high WER and zero-WER clips. The independent score and intervals remain the original published values; diagnostic scatterplots and ten equal-count predicted-WER bins are descriptive projections of the rounded export. The log(1 + WER) scatter axes retain extreme values; hover gives original percentages. Both transfer results are exploratory. Raw word-rate and confusion lists are selected saved tables, not complete vocabularies.
 
-## Editorial layout update
+## Release acceptance
 
-Section 5 uses a difference scatterplot: x = control MAE × 100 (% WER units), y = (control MAE − full MAE) × 100 (percentage points). A positive value favors full features. All speakers remain within the full-cohort axis limits for the selected stage; the shaded band is ±0.05 pp. Selection and download preserve original saved ratio values in the CSV. Sentence-length plots remain stage-wide. The speaker table and the WER calculator are collapsed by default (calculator is now in section 02). Curated cases are not filtered by speaker selection unless the visitor explicitly enables the link. The two-column panels stretch to matching heights on desktop and stack on small screens. Main sections are 01–06 with local subsections numbered hierarchically.
+1. Open the root and confirm it redirects to the story. Check both Research Lab navigation directions and the Q1 lab link.
+2. Toggle Q1 development vs independent; the primary estimate is approximately 0.006 pp and p is approximately 0.952 on independent evaluation. The shared effect axis remains unchanged.
+3. Switch word rarity / sound-alikes / adjusted effects. Check support, CI, missing cell and OOV annotations. Change the same-pronunciation example and consonant view.
+4. Switch prediction MAE / human review; inspect the paired comparison and choose each strategy. Random expected precision is 10%; the full reference-free result is about 50.3%.
+5. Switch each model pair; WER and overlap update together. Inspect each transcript example across all three models.
+6. In Research Lab switch each analysis and its inner views, including the original Q1 lab's WER calculator and chart controls.
+7. Check keyboard navigation, hover, phone and desktop widths, and browser console. Do not publish if any source-table or rendering error remains.
+8. Run `python3 scripts/check_showcase_delivery.py` while serving locally. After deploying, run `python3 scripts/check_showcase_delivery.py https://eshaanagarwal06.github.io/CS506_Final_Project` to check the actual live release against the local checkout.
 
-Testing: check the delta chart axis labels, threshold band and selection, then check matching card heights and compact case tabs on desktop and mobile. No saved experimental results are changed. Syntax, HTML IDs and simulated-DOM interaction tests passed; browser rendering still requires local review.
+See the repository README for experimental methodology, reproducibility and limitations.
 
-## Release 1.0 verification
-The homepage shows Phonetic Lab 1.0 after all required CSVs load. CSS and JS use versioned query parameters. Use scripts/check_showcase_delivery.py while serving the repository on port 8000 to check the local files and the bytes served by HTTP. This check does not exercise browser rendering.
+Additional 2.1 checks: switch WER/duration, model-family MAE/increment, holdout grouping, sound confusion map (click a cell), top-word/substitution bars (click a bar), clip/speaker/calibration views, and matched-clip/speaker/transfer views. Confirm switching the model pair updates both overview and scatterplots. Confirm the direct Sentence Lab link works and retains the original controls. The validator regenerates the compact clip data in memory and checks exact correspondence.

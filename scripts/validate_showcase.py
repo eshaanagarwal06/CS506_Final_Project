@@ -71,6 +71,8 @@ def main():
         print(f'PASS {stage}: {len(tables)} tables, {s["clips"]} clips, {s["speakers"]} speakers')
     for p in ['index.html','styles.css','dashboard.js','vendor/plotly.min.js']:
         require((BASE/'showcase'/p).is_file(), f'Missing website file: {p}')
+    from validate_narrative import main as validate_narrative
+    validate_narrative()
     print('PASS showcase files. No data modified.')
 
 if __name__ == '__main__':
