@@ -1,14 +1,14 @@
 # Where does Whisper make mistakes, and can we predict them?
 
+CS506 final project. We study the errors of OpenAI's Whisper speech recognizer on LibriSpeech audiobook recordings. The project began with one question: do the sounds in a sentence predict how badly Whisper transcribes it? Answering that properly led to three more, because the first answer was "no", and a bare "no" does not explain where the errors actually come from.
+
 <!-- phonetic-lab-launch:start -->
 ## [▶ Launch Phonetic Lab 3.1 — Interactive Website](https://eshaanagarwal06.github.io/CS506_Final_Project/)
 
 **Explore the research interactively.** Investigate speech errors, phonetic patterns, model comparisons, and the independent evaluation in our interactive research story across all four questions, with a separate Research Lab for technical exploration. No installation required.
 <!-- phonetic-lab-launch:end -->
 
-CS506 final project. We study the errors of OpenAI's Whisper speech recognizer on LibriSpeech audiobook recordings. The project began with one question: do the sounds in a sentence predict how badly Whisper transcribes it? Answering that properly led to three more, because the first answer was "no", and a bare "no" does not explain where the errors actually come from.
-
-**Presentation video:** link to be added.
+**Presentation video:** https://www.youtube.com/watch?v=s-3-R7xkn4c.
 
 ## How to build and run
 
